@@ -1,0 +1,94 @@
+import { expect, test } from '@playwright/test';
+import { controlled, device, login, main, mhtml, unique } from './helpers.js';
+
+test('create, rename, open as tabs, remove an item, delete a group', async ({ page }) => {
+  const desk = await device();
+  await login(page, '#/groups');
+  const name = unique('G');
+  await page.getByRole('button', { name: 'New group' }).click();
+  await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(main(page).getByRole('heading', { name })).toBeVisible();
+  await expect.poll(async () => (await desk.state()).groups.find((x) => x.name === name)?.id).toBeTruthy();
+  const st = await desk.state();
+  const gid = st.groups.find((x) => x.name === name).id;
+  const i1 = unique('i1');
+  await desk.ops({ op: 'item.put', id: i1, group: gid, url: `https://${i1}.example/`, title: `Item ${i1}` });
+  await expect(main(page).getByRole('link', { name: `Item ${i1}` })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Group actions' }).click();
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(name + ' renamed');
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await expect(main(page).getByRole('heading', { name: name + ' renamed' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Group actions' }).click();
+  await page.getByRole('button', { name: 'Open all as tabs' }).click();
+  await expect.poll(async () => (await desk.state()).tabs.some((t) => t.url === `https://${i1}.example/` && !t.closed && t.win === '')).toBe(true);
+
+  await page.getByRole('button', { name: `Actions for Item ${i1}` }).click();
+  await page.getByRole('button', { name: 'Remove from group' }).click();
+  await expect(main(page).getByText('No pages in this group.')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(main(page).getByRole('link', { name: `Item ${i1}` })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Group actions' }).click();
+  await page.getByRole('button', { name: 'Delete group' }).click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await expect(page).toHaveURL(/#\/groups$/);
+  await expect.poll(async () => (await desk.state()).groups.find((x) => x.id === gid).deleted).toBeGreaterThan(0);
+});
+
+test('offline group: snapshots are downloaded and readable offline', async ({ page, context }) => {
+  const desk = await device();
+  const gid = unique('og');
+  const item = unique('oi');
+  const other = unique('ow');
+  await desk.ops(
+    { op: 'group.put', id: gid, name: `Offline ${gid}` },
+    { op: 'item.put', id: item, group: gid, url: `https://${item}.example/`, title: `Article ${item}` },
+    { op: 'item.put', id: other, group: gid, url: `https://${other}.example/`, title: `Waiting ${other}` },
+  );
+  const res = await desk.api.put(`/api/snapshots/${item}`, { data: mhtml(`<h1>Saved text ${item}</h1><script>document.title='x'</script>`) });
+  expect(res.ok()).toBe(true);
+
+  await login(page, `#/group/${gid}`);
+  await controlled(page);
+  await page.getByLabel('Available offline').check();
+  await expect(main(page).getByText('1 of 2 on this device · 1 waiting for capture on the desktop')).toBeVisible();
+  await expect.poll(async () => (await desk.state()).groups.find((g) => g.id === gid).offline).toBe(true);
+  // the extension would ask for the capture; here the desktop uploads it
+  await desk.api.put(`/api/snapshots/${other}`, { data: mhtml('<p>second</p>') });
+  await expect(main(page).getByText('2 of 2 on this device')).toBeVisible();
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('#status')).toHaveText(/Offline/);
+  await page.getByRole('link', { name: `Read Article ${item} offline` }).click();
+  const frame = page.frameLocator('.reader iframe');
+  await expect(frame.getByRole('heading', { name: `Saved text ${item}` })).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(main(page).getByRole('heading', { name: `Offline ${gid}` })).toBeVisible();
+
+  // turning offline off removes the snapshots from the device
+  await context.setOffline(false);
+  await page.getByLabel('Available offline').uncheck();
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('bookmarks-snapshots')).keys()).length)).toBe(0);
+});
+
+test('changes made offline are sent when back online', async ({ page, context }) => {
+  const desk = await device();
+  const a = unique('off');
+  await desk.ops({ op: 'tab.put', id: a, url: `https://${a}.example/`, title: `Offline ${a}` });
+  await login(page);
+  await controlled(page);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('#status')).toHaveText(/Offline/);
+  await page.getByRole('button', { name: `Close Offline ${a}` }).click();
+  await expect(page.locator('#status')).toHaveText(/1 pending/);
+  expect((await desk.tab(a)).closed).toBe(0);
+  await context.setOffline(false);
+  await expect.poll(async () => (await desk.tab(a)).closed).toBeGreaterThan(0);
+  await expect(page.locator('#status')).toHaveText('Online');
+});

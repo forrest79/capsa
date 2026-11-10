@@ -1,0 +1,102 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  applyChanges, applyOps, domain, emptyState, groupItems, groups, isSyncableUrl, needsSnapshot, openTabs, recentlyClosed, sharedUrl, tabSections,
+} from '../../web/static/js/shared/model.js';
+
+const tab = (id, extra = {}) => ({ id, url: `https://${id}.cz/`, title: id, favicon: '', win: '', pos: 0, pinned: false, closed: 0, created: 1, rev: 1, ...extra });
+
+test('applyChanges merges and resets', () => {
+  let s = applyChanges(emptyState(), { rev: 1, tabs: [tab('a'), tab('b')] });
+  s = applyChanges(s, { rev: 2, tabs: [tab('a', { title: 'A2' })], groups: [{ id: 'g', name: 'G' }] });
+  assert.equal(s.rev, 2);
+  assert.equal(s.tabs.a.title, 'A2');
+  assert.ok(s.tabs.b);
+  assert.equal(s.groups.g.name, 'G');
+  s = applyChanges(s, { rev: 9, reset: true, tabs: [tab('c')] });
+  assert.deepEqual(Object.keys(s.tabs), ['c']);
+  assert.deepEqual(s.groups, {});
+});
+
+test('applyOps follows the server rules', () => {
+  const base = applyChanges(emptyState(), { rev: 1, tabs: [tab('a', { pos: 0 }), tab('b', { pos: 1, closed: 5 })] });
+  const s = applyOps(base, [
+    { op: 'tab.put', id: 'n', url: 'https://n.cz/', title: 'N' },
+    { op: 'tab.put', id: 'x', url: 'chrome://newtab' },
+    { op: 'tab.put', id: 'b', title: 'late update' },
+    { op: 'tab.put', id: 'a', title: 'A!' },
+    { op: 'tab.close', id: 'a' },
+    { op: 'tabs.order', ids: ['n', 'a'] },
+    { op: 'window.put', id: 'w', name: 'Work' },
+  ], 100);
+  assert.equal(s.tabs.n.pos, 0);
+  assert.equal(s.tabs.a.pos, 1);
+  assert.equal(s.tabs.a.title, 'A!');
+  assert.equal(s.tabs.a.closed, 100);
+  assert.equal(s.tabs.x, undefined);
+  assert.equal(s.tabs.b.title, 'b');
+  assert.equal(s.windows.w.name, 'Work');
+  assert.equal(base.tabs.a.closed, 0, 'the input is not modified');
+
+  const r = applyOps(s, [{ op: 'tab.restore', id: 'a' }]);
+  assert.equal(r.tabs.a.closed, 0);
+});
+
+test('groups and items', () => {
+  let s = applyOps(emptyState(), [
+    { op: 'group.put', id: 'g1', name: 'One' },
+    { op: 'group.put', id: 'g2', name: '  ' },
+    { op: 'group.put', id: 'g3', name: 'Three', offline: true },
+    { op: 'item.put', id: 'i1', group: 'g1', url: 'https://a.cz/' },
+    { op: 'item.put', id: 'i2', group: 'g1', url: 'https://b.cz/' },
+    { op: 'item.put', id: 'i3', group: 'missing', url: 'https://c.cz/' },
+    { op: 'item.put', id: 'i4', group: 'g3', url: 'https://d.cz/' },
+  ]);
+  assert.deepEqual(groups(s).map((g) => g.id), ['g1', 'g3']);
+  assert.deepEqual(groupItems(s, 'g1').map((i) => i.id), ['i1', 'i2']);
+  assert.equal(s.items.i3, undefined);
+  assert.ok(needsSnapshot(s, s.items.i4));
+  assert.ok(!needsSnapshot(s, s.items.i1));
+
+  s = applyOps(s, [{ op: 'item.recapture', id: 'i1' }], 50);
+  assert.ok(needsSnapshot(s, s.items.i1));
+  s.items.i1 = { ...s.items.i1, snapshot: { captured: 60, size: 1 } };
+  assert.ok(!needsSnapshot(s, s.items.i1));
+
+  s = applyOps(s, [{ op: 'item.put', id: 'i2', group: 'g3' }, { op: 'item.put', id: 'i1', url: 'https://other.cz/' }]);
+  assert.equal(s.items.i2.group, 'g3');
+  assert.equal(s.items.i2.pos, 1);
+  assert.equal(s.items.i1.snapshot, null);
+
+  s = applyOps(s, [{ op: 'group.delete', id: 'g3' }, { op: 'item.delete', id: 'i1' }, { op: 'group.put', id: 'g3', name: 'again' }]);
+  assert.deepEqual(groups(s).map((g) => g.id), ['g1']);
+  assert.equal(groupItems(s, 'g1').length, 0);
+  assert.ok(s.items.i4.deleted);
+});
+
+test('tab sections and recently closed', () => {
+  const s = applyChanges(emptyState(), {
+    rev: 1,
+    windows: [{ id: 'w2', name: '', pos: 1 }, { id: 'w1', name: 'Work', pos: 0 }, { id: 'w3', name: '', pos: 2 }],
+    tabs: [tab('a', { win: 'w1', pos: 2 }), tab('b', { win: 'w2', pos: 1 }), tab('c', { pos: 3 }), tab('d', { win: 'unknown', pos: 4 }),
+      tab('e', { win: 'w1', pos: 1 }), tab('x', { closed: 10 }), tab('y', { closed: 20 })],
+  });
+  assert.deepEqual(tabSections(s).map((x) => [x.name, x.tabs.map((t) => t.id)]), [
+    ['From phone', ['c', 'd']], ['Work', ['e', 'a']], ['Window 2', ['b']],
+  ]);
+  assert.equal(openTabs(s).length, 5);
+  assert.deepEqual(recentlyClosed(s).map((t) => t.id), ['y', 'x']);
+});
+
+test('helpers', () => {
+  assert.ok(isSyncableUrl('https://a.cz/x'));
+  assert.ok(isSyncableUrl('HTTP://a.cz'));
+  assert.ok(!isSyncableUrl('chrome://newtab'));
+  assert.ok(!isSyncableUrl('https://'));
+  assert.equal(domain('https://www.example.com/x'), 'example.com');
+  assert.equal(domain('not a url'), 'not a url');
+  const p = (o) => new URLSearchParams(o);
+  assert.equal(sharedUrl(p({ url: 'https://a.cz/' })), 'https://a.cz/');
+  assert.equal(sharedUrl(p({ text: 'Look at this https://b.cz/x?y=1 nice' })), 'https://b.cz/x?y=1');
+  assert.equal(sharedUrl(p({ url: '', text: 'no link' })), null);
+});

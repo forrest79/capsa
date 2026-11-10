@@ -1,0 +1,30 @@
+// Reader of a snapshot: the stored page in a sandboxed frame (no scripts, links open in the browser).
+
+import { h, openUrl } from '../dom.js';
+import { snapshotUrl } from '../offline.js';
+
+export const readerView = {
+  mount(main, ctx, id) {
+    const state = ctx.view();
+    const it = state.items[id];
+    const back = () => (history.length > 1 ? history.back() : (location.hash = it ? `#/group/${it.group}` : '#/groups'));
+    if (!it || !it.snapshot) {
+      main.append(h('p', { class: 'empty' }, 'There is no snapshot of this page. ', h('a', { href: '#/groups' }, 'Groups')));
+      return;
+    }
+    this.el = h('div', { class: 'reader' },
+      h('div', { class: 'toolbar' },
+        h('button', { class: 'icon', 'aria-label': 'Back', onclick: back }, '←'),
+        h('h2', {}, it.title || it.url),
+        h('button', { class: 'icon', 'aria-label': 'Open the original page', title: 'Open the original page', onclick: () => openUrl(it.url) }, '↗')),
+      // allow-same-origin only lets the service worker answer the request (offline); scripts never run
+      // (no allow-scripts) and the response's CSP sandbox makes the document's origin opaque anyway.
+      h('iframe', { src: snapshotUrl(id), title: it.title || it.url, sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', referrerPolicy: 'no-referrer' }));
+    document.body.append(this.el);
+  },
+  update() {},
+  unmount() {
+    this.el?.remove();
+    this.el = null;
+  },
+};

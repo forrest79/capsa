@@ -1,0 +1,86 @@
+import { expect, test } from '@playwright/test';
+import { device, login, main, unique } from './helpers.js';
+
+test('tabs from the desktop appear by window and live', async ({ page }) => {
+  const desk = await device();
+  const win = unique('w');
+  const a = unique('a');
+  await desk.ops(
+    { op: 'window.put', id: win, name: `Win ${win}` },
+    { op: 'tab.put', id: a, url: `https://${a}.example/`, title: `Title ${a}`, win },
+  );
+  await login(page);
+  const section = main(page).getByRole('list', { name: `Win ${win}` });
+  await expect(section.getByRole('link', { name: new RegExp(`Title ${a}`) })).toBeVisible();
+  await expect(section.getByRole('link', { name: new RegExp(`Title ${a}`) })).toHaveAttribute('href', `https://${a}.example/`);
+
+  // a change on the desktop arrives without reload (WebSocket)
+  const b = unique('b');
+  await desk.ops({ op: 'tab.put', id: b, url: `https://${b}.example/`, title: `Title ${b}`, win });
+  await expect(section.getByRole('link', { name: new RegExp(`Title ${b}`) })).toBeVisible();
+  await desk.ops({ op: 'tab.close', id: b });
+  await expect(section.getByRole('link', { name: new RegExp(`Title ${b}`) })).toHaveCount(0);
+});
+
+test('close a tab, undo, recently closed, restore', async ({ page }) => {
+  const desk = await device();
+  const a = unique('a');
+  await desk.ops({ op: 'tab.put', id: a, url: `https://${a}.example/`, title: `Close ${a}` });
+  await login(page);
+  await page.getByRole('button', { name: `Close Close ${a}` }).click();
+  await expect(main(page).getByRole('list', { name: 'From phone' }).getByText(`Close ${a}`)).toHaveCount(0);
+  await expect.poll(async () => (await desk.tab(a)).closed).toBeGreaterThan(0);
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(main(page).getByRole('list', { name: 'From phone' }).getByText(`Close ${a}`)).toBeVisible();
+  await expect.poll(async () => (await desk.tab(a)).closed).toBe(0);
+
+  await desk.ops({ op: 'tab.close', id: a });
+  await page.getByText(/Recently closed/).click();
+  const row = main(page).locator('details li', { hasText: `Close ${a}` });
+  await row.getByRole('button', { name: 'Restore' }).click();
+  await expect.poll(async () => (await desk.tab(a)).closed).toBe(0);
+});
+
+test('filter, add a URL', async ({ page }) => {
+  const desk = await device();
+  const a = unique('filter');
+  await desk.ops({ op: 'tab.put', id: a, url: `https://${a}.example/`, title: `Needle ${a}` });
+  await login(page);
+  await page.getByRole('searchbox', { name: 'Filter tabs' }).fill(a);
+  await expect(main(page).getByRole('link')).toHaveCount(1);
+  await page.getByRole('searchbox', { name: 'Filter tabs' }).fill('');
+
+  const host = unique('added');
+  await page.getByRole('button', { name: 'Add a page' }).click();
+  await page.getByLabel('URL').fill(`${host}.example/page`);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(main(page).getByRole('link', { name: new RegExp(host) })).toBeVisible();
+  await expect.poll(async () => (await desk.state()).tabs.find((t) => t.url === `https://${host}.example/page`)?.win).toBe('');
+});
+
+test('select tabs, save them to a new group and close them', async ({ page }) => {
+  const desk = await device();
+  const ids = [unique('s1'), unique('s2')];
+  await desk.ops(...ids.map((id) => ({ op: 'tab.put', id, url: `https://${id}.example/`, title: `Sel ${id}` })));
+  await login(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  for (const id of ids) await page.getByRole('checkbox', { name: `Select Sel ${id}` }).check();
+  await expect(page.getByText('2 selected')).toBeVisible();
+  await page.getByRole('button', { name: 'Save to group' }).click();
+  const group = unique('Group');
+  await page.getByLabel('New group name').fill(group);
+  await page.getByLabel('Close the tabs').check();
+  await page.getByRole('button', { name: 'Create' }).click();
+
+  await expect.poll(async () => {
+    const st = await desk.state();
+    const g = st.groups.find((x) => x.name === group);
+    return g && st.items.filter((i) => i.group === g.id).map((i) => i.title).sort();
+  }).toEqual(ids.map((id) => `Sel ${id}`).sort());
+  for (const id of ids) await expect.poll(async () => (await desk.tab(id)).closed).toBeGreaterThan(0);
+
+  await page.getByRole('link', { name: 'Groups' }).click();
+  await main(page).getByRole('link', { name: new RegExp(group) }).click();
+  await expect(main(page).getByRole('list', { name: group }).getByRole('listitem')).toHaveCount(2);
+});

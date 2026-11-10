@@ -1,0 +1,50 @@
+// Settings: devices (revoke), storage on this device, logout.
+
+import { confirm, formatSize, h, toast } from '../dom.js';
+
+export const settingsView = {
+  mount(main, ctx) {
+    this.devices = h('div', {}, h('p', { class: 'muted' }, 'Loading…'));
+    this.storage = h('p', { class: 'muted' });
+    main.append(
+      h('div', { class: 'toolbar' }, h('h2', {}, 'Settings')),
+      h('section', { class: 'card' }, h('h3', {}, 'Devices'), this.devices),
+      h('section', { class: 'card' }, h('h3', {}, 'This device'), this.storage,
+        h('button', { onclick: async () => { if (await confirm('Log out', 'Log out and remove the data stored on this device?', 'Log out')) ctx.logout(); } }, 'Log out')),
+      h('p', { class: 'muted' }, 'Version ', document.querySelector('meta[name="app-version"]')?.content || ''));
+    this.loadDevices(ctx);
+    this.update(ctx);
+  },
+
+  async update(ctx) {
+    const pending = ctx.sync.outbox.length;
+    let usage = '';
+    try {
+      const est = await navigator.storage.estimate();
+      usage = `Stored data: ${formatSize(est.usage || 0)}. `;
+    } catch {
+      // Not available.
+    }
+    this.storage.textContent = `${usage}Pending changes: ${pending}.`;
+  },
+
+  async loadDevices(ctx) {
+    let list;
+    try {
+      list = await ctx.client.request('GET', '/api/devices');
+    } catch {
+      this.devices.replaceChildren(h('p', { class: 'muted' }, 'Devices are shown when online.'));
+      return;
+    }
+    const date = (ms) => new Date(ms).toLocaleDateString();
+    this.devices.replaceChildren(h('ul', { class: 'list' }, list.map((d) => h('li', { class: 'row' },
+      h('span', { class: 'text' },
+        h('span', { class: 'title' }, d.name + (d.current ? ' (this device)' : '')),
+        h('span', { class: 'sub' }, `${d.kind === 'extension' ? 'Browser extension' : 'Web app'} · last seen ${date(d.lastSeen)}`)),
+      !d.current && h('button', { class: 'danger', onclick: async () => {
+        if (!await confirm('Revoke device', `Log out “${d.name}”?`, 'Revoke')) return;
+        await ctx.client.request('DELETE', `/api/devices/${d.id}`).catch((e) => toast(e.message, { kind: 'error' }));
+        this.loadDevices(ctx);
+      } }, 'Revoke')))));
+  },
+};

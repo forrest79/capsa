@@ -1,0 +1,9 @@
+{
+	"title": "Test Bookmarks",
+	"listen": "127.0.0.1:8099",
+	"dataDir": "tests/e2e/.run/data",
+	"username": "test",
+	"passwordHash": "$2a$10$sB.yr8VRoP9xl12t9Y0akO4Z4W2JjY80JJWweypQ/5yRobzXOKQf2",
+	"maxSnapshotMB": 5,
+	"insecureCookie": true
+}

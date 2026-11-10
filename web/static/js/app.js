@@ -1,0 +1,151 @@
+// The web app: login, synchronization, routing between views.
+
+import { toast } from './dom.js';
+import { openStorage } from './db.js';
+import { OfflineSnapshots } from './offline.js';
+import { Sync, createClient } from './shared/sync.js';
+import { tabsView } from './views/tabs.js';
+import { groupsView } from './views/groups.js';
+import { groupView } from './views/group.js';
+import { readerView } from './views/reader.js';
+import { settingsView } from './views/settings.js';
+import { shareView } from './views/share.js';
+
+const main = document.getElementById('main');
+const client = createClient('');
+const ctx = {
+  client,
+  sync: null,
+  storage: null,
+  offline: null,
+  view: () => ctx.sync.view(),
+  enqueue: (...ops) => ctx.sync.enqueue(...ops),
+  logout,
+  render: () => render(),
+};
+
+let current = null; // {view, key}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+boot();
+
+async function boot() {
+  ctx.storage = await openStorage();
+  let status = null;
+  try {
+    status = await client.request('GET', '/api/status');
+  } catch (e) {
+    if (e.status === 401 || !(await ctx.storage.get('loggedIn'))) {
+      showLogin();
+      return;
+    }
+    // Offline with a stored state: start from it.
+  }
+  await start();
+  if (status) checkVersion(status.version);
+}
+
+async function start() {
+  document.getElementById('login').hidden = true;
+  document.getElementById('nav').hidden = false;
+  ctx.offline = await new OfflineSnapshots(() => render()).load();
+  const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws`;
+  ctx.sync = await new Sync({
+    client,
+    storage: ctx.storage,
+    wsUrl,
+    onChange: (sync) => {
+      render();
+      ctx.offline.sync(sync.state);
+    },
+    onStatus: showStatus,
+    onUnauthorized: () => logout(false),
+  }).load();
+  ctx.offline.sync(ctx.sync.state);
+  window.addEventListener('hashchange', render);
+  window.addEventListener('online', () => ctx.sync.reconnect());
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && ctx.sync.reconnect());
+  render();
+  ctx.sync.connect();
+  ctx.sync.flush();
+}
+
+function showStatus({ online, pending, error }) {
+  const el = document.getElementById('status');
+  el.className = 'status ' + (online ? 'online' : 'offline');
+  el.textContent = (online ? 'Online' : 'Offline') + (pending ? ` · ${pending} pending` : '');
+  el.title = error || '';
+}
+
+// Route: /share?… or #/tabs, #/groups, #/group/{id}, #/read/{itemId}, #/settings.
+function route() {
+  if (location.pathname === '/share') return { view: shareView, key: 'share' };
+  const [, section = 'tabs', id = ''] = location.hash.split('/');
+  switch (section) {
+    case 'groups': return { view: groupsView, key: 'groups' };
+    case 'group': return { view: groupView, key: 'group/' + id, id };
+    case 'read': return { view: readerView, key: 'read/' + id, id };
+    case 'settings': return { view: settingsView, key: 'settings' };
+    default: return { view: tabsView, key: 'tabs' };
+  }
+}
+
+// Renders the current route: mounts the view when the route changed, otherwise updates it.
+function render() {
+  if (!ctx.sync) return;
+  const r = route();
+  const section = { group: 'groups', read: 'groups', share: 'tabs' }[r.key.split('/')[0]] || r.key;
+  for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('active', a.dataset.section === section);
+  if (current?.key !== r.key) {
+    current?.view.unmount?.();
+    current = r;
+    main.replaceChildren();
+    window.scrollTo(0, 0);
+    r.view.mount(main, ctx, r.id);
+  } else {
+    r.view.update(ctx, r.id);
+  }
+}
+
+function showLogin() {
+  document.getElementById('nav').hidden = true;
+  main.replaceChildren();
+  const section = document.getElementById('login');
+  const form = document.getElementById('login-form');
+  section.hidden = false;
+  form.device.value ||= /Android/i.test(navigator.userAgent) ? 'Phone' : 'Web app';
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const error = document.getElementById('login-error');
+    error.textContent = '';
+    try {
+      await client.request('POST', '/api/login', {
+        username: form.username.value, password: form.password.value, device: { name: form.device.value, kind: 'pwa' },
+      });
+    } catch (err) {
+      error.textContent = err.status === 0 ? 'The server is not reachable.' : err.message;
+      return;
+    }
+    form.password.value = '';
+    await ctx.storage.set('loggedIn', true);
+    await start();
+  };
+  form.username.focus();
+}
+
+async function logout(callServer = true) {
+  if (callServer) await client.request('POST', '/api/logout').catch(() => {});
+  ctx.sync?.stop();
+  await ctx.storage.clear();
+  await ctx.offline?.clear();
+  location.replace('/');
+}
+
+function checkVersion(serverVersion) {
+  const page = document.querySelector('meta[name="app-version"]')?.content;
+  if (page && serverVersion && page !== serverVersion) {
+    toast('A new version of the app is available.', { action: { label: 'Reload', run: () => location.reload() }, ms: 30000 });
+  }
+}
+

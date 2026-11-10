@@ -1,0 +1,101 @@
+// One group: its pages, offline switch, actions.
+
+import { choose, confirm, favicon, h, openUrl, prompt, toast } from '../dom.js';
+import { domain, groupItems, uuid } from '../shared/model.js';
+import { itemCount, offlineBadge } from './groups.js';
+
+export const groupView = {
+  mount(main, ctx, id) {
+    this.el = h('div');
+    main.append(this.el);
+    this.update(ctx, id);
+  },
+
+  update(ctx, id) {
+    const state = ctx.view();
+    const g = state.groups[id];
+    if (!g || g.deleted) {
+      this.el.replaceChildren(h('p', { class: 'empty' }, 'The group does not exist. ', h('a', { href: '#/groups' }, 'All groups')));
+      return;
+    }
+    const items = groupItems(state, id);
+    const st = ctx.offline.status(state, id);
+    this.el.replaceChildren(
+      h('div', { class: 'toolbar' },
+        h('a', { href: '#/groups', class: 'button', 'aria-label': 'All groups' }, '←'),
+        h('h2', {}, g.name),
+        h('button', { class: 'icon', 'aria-label': 'Group actions', title: 'Group actions', onclick: () => groupMenu(ctx, g, items) }, '⋮')),
+      h('label', { class: 'switch' },
+        h('input', { type: 'checkbox', checked: g.offline, onchange: (e) => ctx.enqueue({ op: 'group.put', id, offline: e.target.checked }) }),
+        h('span', { class: 'text' }, 'Available offline',
+          h('span', { class: 'sub' }, g.offline ? offlineText(st) : 'Snapshots are captured by the desktop extension and stored on this device.'))),
+      items.length
+        ? h('ul', { class: 'list', 'aria-label': g.name }, items.map((it) => itemRow(ctx, g, it)))
+        : h('p', { class: 'empty' }, 'No pages in this group.'),
+      h('p', { class: 'muted' }, itemCount(items.length)));
+  },
+};
+
+function offlineText(st) {
+  const parts = [`${st.downloaded} of ${st.items} on this device`];
+  if (st.waiting) parts.push(`${st.waiting} waiting for capture on the desktop`);
+  return parts.join(' · ');
+}
+
+function itemRow(ctx, g, it) {
+  const readable = it.snapshot && (navigator.onLine || ctx.offline.has(it.id));
+  return h('li', { class: 'row', 'data-id': it.id },
+    h('a', { class: 'main', href: it.url, target: '_blank', rel: 'noopener' },
+      favicon(it),
+      h('span', { class: 'text' }, h('span', { class: 'title' }, it.title || it.url), h('span', { class: 'sub' }, domain(it.url)))),
+    readable && h('a', { class: 'button', href: `#/read/${it.id}`, 'aria-label': `Read ${it.title || it.url} offline`, title: 'Read the snapshot' }, '📄'),
+    h('button', { class: 'icon', 'aria-label': `Actions for ${it.title || it.url}`, title: 'Actions', onclick: () => itemMenu(ctx, it) }, '⋮'));
+}
+
+async function itemMenu(ctx, it) {
+  const action = await choose(it.title || domain(it.url), [
+    { label: 'Open', value: 'open' },
+    it.snapshot && { label: 'Read the snapshot', value: 'read' },
+    { label: 'Send to tabs', value: 'tab' },
+    { label: it.snapshot ? 'Capture again' : 'Capture', value: 'capture' },
+    { label: 'Remove from group', value: 'remove', danger: true },
+  ].filter(Boolean));
+  switch (action) {
+    case 'open': openUrl(it.url); break;
+    case 'read': location.hash = `#/read/${it.id}`; break;
+    case 'tab':
+      await ctx.enqueue(tabOp(it));
+      toast('Sent to tabs');
+      break;
+    case 'capture':
+      await ctx.enqueue({ op: 'item.recapture', id: it.id });
+      toast('The desktop extension will capture the page.');
+      break;
+    case 'remove':
+      await ctx.enqueue({ op: 'item.delete', id: it.id });
+      toast('Removed', { action: { label: 'Undo', run: () => ctx.enqueue({ op: 'item.put', id: uuid(), group: it.group, url: it.url, title: it.title, favicon: it.favicon, pos: it.pos }) } });
+      break;
+  }
+}
+
+const tabOp = (it) => ({ op: 'tab.put', id: uuid(), url: it.url, title: it.title, favicon: it.favicon, win: '' });
+
+async function groupMenu(ctx, g, items) {
+  const action = await choose(g.name, [
+    { label: 'Open all as tabs', value: 'open' },
+    { label: 'Rename', value: 'rename' },
+    { label: 'Delete group', value: 'delete', danger: true },
+  ]);
+  if (action === 'open' && items.length) {
+    await ctx.enqueue(...items.map(tabOp));
+    toast(`${items.length} tabs opened`);
+  }
+  if (action === 'rename') {
+    const name = await prompt('Rename group', 'Name', g.name, { ok: 'Rename' });
+    if (name) await ctx.enqueue({ op: 'group.put', id: g.id, name });
+  }
+  if (action === 'delete' && await confirm('Delete group', `Delete “${g.name}” with ${itemCount(items.length)}?`)) {
+    await ctx.enqueue({ op: 'group.delete', id: g.id });
+    location.hash = '#/groups';
+  }
+}
