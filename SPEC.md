@@ -1,0 +1,214 @@
+# Bookmarks — specification
+
+Keep the open tabs of desktop Chrome synchronized with a phone, save tabs into groups, and read chosen groups offline on the phone.
+
+Single user, self-hosted, same stack and conventions as GoNotes.
+
+## 1. Constraints that shape the design
+
+- **Chrome on Android has no extensions** and no web page or app can read or control its tabs. The phone side is therefore an **installable PWA that holds the synced tab list**: tapping a tab opens it in Chrome; pages get into the list via Android *Share → Bookmarks*. The PWA cannot see what you do inside Chrome afterwards.
+- **Desktop Chrome** runs a **Manifest V3 extension** that mirrors the browser's tabs to the server and applies changes coming from the server (opens and closes tabs).
+- The **server** is the single source of truth.
+
+## 2. Components
+
+| component | technology | role |
+|---|---|---|
+| server `bookmarks` | single Go binary (stdlib + `golang.org/x/crypto`, `golang.org/x/net/websocket`), JSON state file, snapshot files | API, realtime notifications, MHTML → HTML conversion, serves the PWA |
+| PWA | plain JS ES modules, no framework, embedded in the binary | phone UI (works on desktop too), offline |
+| extension | MV3, plain JS ES modules, no bundler | desktop tab mirroring, saving to groups, page snapshots |
+
+Deployment exactly like GoNotes: systemd service, nginx with HTTPS in front (required for PWA and service worker), config in `/etc/bookmarks/config.json`, data in `/var/lib/bookmarks`.
+
+## 3. Concepts
+
+- **Tabs**: the one shared list of open tabs ("the session"). Every tab belongs to a **window** (a desktop browser window), or to no window when it was added on the phone and no desktop has opened it yet.
+- **Recently closed**: closed tabs are kept 30 days and can be restored from any device. This is the safety net for full mirroring.
+- **Groups**: named, ordered, saved lists of pages (**items**), independent of the open tabs. Saving tabs to a group can optionally close them.
+- **Offline group**: a group whose items all have a **snapshot**, a self-contained HTML copy of the page, captured by the desktop extension. The PWA downloads the snapshots of offline groups to the phone.
+- **Device**: each login (extension or PWA) is a device with its own token; devices can be listed and revoked.
+
+## 4. Data model (server)
+
+All ids are client-generated UUIDs (works offline, makes operations idempotent). Every record carries `rev`, the global revision at which it last changed, and `by`, the device that changed it.
+
+```
+Tab     { id, url, title, favicon, win, pos, pinned:false, closed: null|timestamp, created, updated, rev, by }
+Window  { id, name, pos, rev }                    // name optional ("Work"), defaults to "Window N"
+Group   { id, name, pos, offline:bool, deleted: null|timestamp, created, updated, rev, by }
+Item    { id, group, url, title, favicon, pos, snapshot: null|{size, captured}, wantSnapshot: null|timestamp,
+          deleted: null|timestamp, created, updated, rev, by }
+Device  { id, name, kind: "extension"|"pwa", tokenHash, created, lastSeen }
+```
+
+- `pos` is a float; lists are sorted by `pos`, then `created`.
+- Tombstones (`closed`, `deleted`) are purged after 30 days. The server remembers `purgedRev`; a client asking for changes older than that gets a full reset.
+- Storage: `state.json` (atomic write: temp file + fsync + rename, after every accepted batch) and `snapshots/<itemId>.html`.
+
+## 5. API
+
+Authentication: `Authorization: Bearer <token>`, or the `session` HttpOnly cookie that carries the same token (the PWA uses the cookie, so iframes and the WebSocket are authenticated automatically).
+
+| method & path | |
+|---|---|
+| `POST /api/login` `{username, password, device:{name, kind}}` | → `{token, device}`; for `kind: "pwa"` also sets the cookie. Login attempts are rate limited. |
+| `POST /api/logout` | revokes the current device |
+| `GET /api/state` | → `{rev, tabs, windows, groups, items}` (including tombstones) |
+| `GET /api/changes?since=<rev>` | → records with `rev > since`, plus `rev`; `{reset: true, …full state}` if `since < purgedRev` |
+| `POST /api/ops` `{ops:[…]}` | applies operations in order, → `{rev}` |
+| `GET /api/ws` | WebSocket; the server sends `{"rev": N}` on connect and after every change; the client pulls `/api/changes`. The client may authenticate with a first message `{"token": "…"}`; it pings every 20 s (keeps the MV3 service worker alive) |
+| `PUT /api/snapshots/{itemId}` | body: MHTML from `chrome.pageCapture`; converted to one HTML file, stored, `item.snapshot` set |
+| `GET /api/snapshots/{itemId}` | the snapshot, served with `Content-Security-Policy: sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:` (no scripts, opaque origin, no network) |
+| `GET /api/devices`, `DELETE /api/devices/{id}` | device management |
+
+### Operations
+
+| op | effect |
+|---|---|
+| `tab.put {id, url, title, favicon, win, pinned}` | create or update. **Ignored for a closed tab** (closing on another device wins over a late update) |
+| `tab.close {id}` | `closed = now` |
+| `tab.restore {id}` | `closed = null` (it reappears everywhere; desktops open it) |
+| `tabs.order {ids:[…]}` | sets `pos` of the given tabs to their index (the desktop sends its full order) |
+| `window.put {id, name, pos}` | |
+| `group.put {id, name, pos, offline}` | create or update |
+| `group.delete {id}` | deletes the group and its items |
+| `item.put {id, group, url, title, favicon, pos}` | create or update (also moves between groups) |
+| `item.delete {id}` | |
+| `item.recapture {id}` | `wantSnapshot = now`; a desktop captures it again |
+
+Fields that are not present in a `put` stay unchanged. Within a batch, operations are applied in order and the batch is saved as one revision step per record.
+
+## 6. Desktop extension
+
+### Setup (options page)
+
+Server URL, username, password and device name (default `Chrome on <OS>`) → login → token in `chrome.storage.local`. The extension asks for host permission for the server URL. Settings:
+
+- *Include pinned tabs* (default: off; pinned tabs are usually permanent apps like mail)
+- *Capture snapshots on this device* (default: on)
+- *Open tabs from other devices unloaded* (default: on; they're discarded right after creation, like Chrome's lazy session restore)
+- *Pause sync* (also in the popup)
+
+### What is synced
+
+Tabs with `http(s)` URLs in normal (not incognito) windows. Tabs on other schemes (`chrome://`, new tab page, …) are not synced until they navigate to an `http(s)` page. Tabs in the extension's own capture window are never synced.
+
+### Mirroring — local → server
+
+All event handling runs through one serialized queue, so the extension's own actions never echo back as new operations.
+
+- Tab created, or navigated to a new URL, title or favicon → `tab.put` (debounced 500 ms per tab).
+- Tab moved, attached or detached → `tabs.order` (and `tab.put` with the new `win`), debounced 1 s.
+- Tab closed → `tab.close`. **Exception:** when the last normal window closes (the browser is quitting), nothing is closed. The tabs stay in the session and come back on the next start.
+- Tab pinned with *Include pinned tabs* off → it leaves the session (`tab.close`).
+- Operations go to an outbox in `chrome.storage.local` and are sent immediately, or retried when the server is reachable again (offline work is kept).
+
+### Mirroring — server → local
+
+On every `{"rev"}` notification (and every 5 minutes via `chrome.alarms` as a fallback), pull the changes and apply them:
+
+- open tab closed elsewhere → close the local tab
+- new or restored tab not open locally → open it in the window mapped to its `win`; if there's none, the last focused window for phone tabs (`win` empty) or a new window for an unknown desktop window
+- URL changed by another device, with no pending local operation for that tab → navigate the local tab
+
+### Browser start and first install (reconciliation)
+
+Tab ids change across browser restarts, so the extension pairs local tabs with server tabs again:
+
+1. Send the outbox.
+2. Pull the full state.
+3. Match local tabs to open server tabs by URL (ignoring `#fragment`), first within the same window, then globally. Matched tabs are linked.
+4. Unmatched local tabs → `tab.put` (new in the session).
+5. Unmatched open server tabs → opened locally (**the server wins at startup**). This is how tabs from the phone appear on the desktop, and it also works when Chrome isn't set to *Continue where you left off*.
+
+A second desktop computer merges the same way and then mirrors the same session.
+
+### Popup
+
+- Status: connected / offline / paused, number of synced tabs, pending operations
+- **Save to group**: current tab / selected (highlighted) tabs / all tabs in the window → existing or new group; *close after saving* checkbox. If the target group is offline, the tabs are captured immediately while they're loaded.
+- Groups: open all items as tabs (in this window / a new window), toggle offline
+- Recently closed: restore
+- Link to the web app
+
+Context menu on pages and links: *Save to group ▸ (groups…, New group…)*.
+
+### Snapshots (capture)
+
+- `chrome.pageCapture.saveAsMHTML(tab)` → `PUT /api/snapshots/{itemId}`. MHTML captures the rendered page with its CSS, images and fonts, including logged-in content.
+- Items that need a snapshot (in an offline group without a snapshot, or with `wantSnapshot` newer than the snapshot) go to a **capture queue**. If the page is open in a loaded tab, it's captured from there. Otherwise it's opened in a minimized *capture window* (one page at a time, 3 s after load, 60 s timeout), captured and closed.
+- A failed capture is retried at most 3 times. The error shows on the item.
+
+## 7. Server: MHTML → HTML
+
+Parse the MIME multipart (`mime/multipart`, quoted-printable and base64 parts). Take the main HTML part. Replace references to other parts (`cid:` and `Content-Location` URLs, in HTML and CSS, recursively for frames) with `data:` URIs. Remove `<script>`, `on*` attributes and `<meta http-equiv=refresh>`. Add `<base target="_blank">` so links open in the browser. Size limit `maxSnapshotMB` (default 50).
+
+## 8. PWA (phone)
+
+Installable (manifest, service worker, HTTPS), light/dark theme following the system, usable on desktop as well.
+
+### Screens
+
+- **Tabs**: sections per desktop window ("Window 1 · 23 tabs", or its name) plus *From phone*. Each row shows the favicon, title and domain. Tapping opens the URL in Chrome. The × button or a swipe closes the tab, with an *Undo* snackbar. A filter field searches title and URL. **Select mode** (long press) lets you close the tabs or save them to a group. **+** adds a URL. *Recently closed* sits at the bottom (restore).
+- **Groups**: list with item count and offline state (✓ all downloaded / n of m / capturing). The group view shows its items: tapping opens online, 📄 opens the snapshot. Item actions: move to tabs (it appears on the desktop), remove, capture again. Group actions: rename, delete, *Available offline* toggle, *Open all as tabs* (sends all items to the session).
+- **Reader**: the snapshot in a sandboxed iframe (`sandbox="allow-popups allow-popups-to-escape-sandbox"`) with a top bar (back, title, open original).
+- **Settings**: devices (revoke), storage used on the phone, logout.
+- **Share target** (`share_target` in the manifest): sharing a page from Chrome opens a small sheet: *Add to tabs* (default) or *Save to group ▸*. The URL is taken from `url`, or extracted from `text` (Android Chrome often puts it there).
+
+### Offline
+
+- The service worker caches the app shell. State and the outbox live in IndexedDB. The UI renders from local state with pending operations applied, so everything works offline (close, save to group, add, restore) and syncs on reconnect.
+- The snapshots of offline groups are stored in Cache Storage (`navigator.storage.persist()` is requested). They're downloaded when a group becomes offline or a snapshot changes, and removed when the group stops being offline.
+- Realtime: WebSocket while the app is open, plus a pull on start, on focus and on reconnect.
+
+## 9. Security
+
+- Single user, bcrypt password hash (`bookmarks hash-password`), random 256-bit device tokens; only SHA-256 hashes are stored.
+- Cookie `HttpOnly; Secure; SameSite=Strict` (`insecureCookie` for development only). Mutating API calls from the cookie must carry `Content-Type: application/json` (CSRF protection together with SameSite).
+- Snapshots are untrusted HTML: served with a sandbox CSP and shown in a sandboxed iframe, so they never run with the app's origin.
+- Login rate limit: 5 failures per minute per IP.
+
+## 10. Configuration
+
+```json
+{
+  "title": "Bookmarks",
+  "listen": "127.0.0.1:8080",
+  "dataDir": "/var/lib/bookmarks",
+  "username": "jakub",
+  "passwordHash": "output of: bookmarks hash-password",
+  "maxSnapshotMB": 50,
+  "retentionDays": 30,
+  "insecureCookie": false
+}
+```
+
+## 11. Testing
+
+- Go: unit tests (state and operations, changes and reset, MHTML conversion, auth) and HTTP integration tests.
+- JS: `node --test` for the pure modules (reconciliation and matching, outbox, URL extraction from shared text, op application).
+- Playwright e2e: the PWA (login, tabs, groups, offline reader, share target, offline edits). The extension is loaded into Chromium together with the PWA: a tab opened in the browser appears in the PWA; closing it in the PWA closes it in the browser; save to an offline group → snapshot → readable offline.
+
+## 12. Out of scope (v1)
+
+- Reordering tabs from the phone (the desktop order is shown).
+- Chrome's native tab groups (colors / collapsed state).
+- Tracking navigation inside mobile Chrome (impossible without an extension).
+- Multiple users.
+- Firefox/Edge Android extension (the extension is plain MV3, so it may work later).
+
+## 13. Implementation steps
+
+Each step is one atomic commit, with tests:
+
+1. Go skeleton: config, `hash-password`, auth and devices, JSON store
+2. State, operations, changes, purge + API
+3. WebSocket notifications
+4. MHTML → HTML conversion + snapshot API
+5. PWA: shell, login, tabs screen, outbox/IndexedDB, realtime
+6. PWA: groups, share target, settings
+7. PWA: offline groups and reader
+8. Extension: options/login, sync engine (mirroring both ways, reconciliation)
+9. Extension: popup, context menu, save to group
+10. Extension: capture queue + snapshots
+11. Deployment files and README
