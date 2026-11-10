@@ -1,0 +1,9 @@
+{
+	"title": "Bookmarks",
+	"listen": "127.0.0.1:8080",
+	"dataDir": "/var/lib/bookmarks",
+	"username": "jakub",
+	"passwordHash": "output of: bookmarks hash-password",
+	"maxSnapshotMB": 50,
+	"retentionDays": 30
+}

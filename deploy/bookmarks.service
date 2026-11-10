@@ -1,0 +1,20 @@
+[Unit]
+Description=Bookmarks
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bookmarks
+Group=bookmarks
+ExecStart=/usr/local/bin/bookmarks -config /etc/bookmarks/config.json
+Restart=on-failure
+
+# Hardening: only the data directory is writable.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/bookmarks
+
+[Install]
+WantedBy=multi-user.target

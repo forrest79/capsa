@@ -1,0 +1,36 @@
+# Bookmarks
+
+Desktop Chrome tabs synchronized with the phone, saved groups of pages, offline reading of groups.
+Three parts: a single Go binary (server + embedded web app), the web app (installable PWA, the phone side),
+and a Chrome MV3 extension (desktop tab mirroring, snapshots). Specification: `SPEC.md`.
+
+## Development environment
+
+- Requires Go and Node.js (see README, *Development*). Machine-specific setup goes in `CLAUDE.local.md` (not in git).
+- Commits go to branch `master`. Every step is one atomic commit.
+
+## Commands (run in the project dir)
+
+- `make test` — Go vet + unit/integration tests and JS unit tests
+- `make e2e` — Playwright end-to-end tests (web app and the extension loaded into Chromium)
+- `make build` — build `bin/bookmarks`
+- `make shared` — copy the shared JS modules into the extension (a test fails when they differ)
+- `make extension` — `dist/bookmarks-extension.zip`
+- `npm run icons` — render the PNG icons from the SVGs
+
+## Architecture
+
+- `internal/store` — state in `state.json` (atomic writes) + `snapshots/{itemId}.html`; operations (`ops.go`) with a global revision; changes since a revision; tombstones purged after `retentionDays`; devices (token hashes)
+- `internal/mhtml` — MHTML (from `chrome.pageCapture`) → one self-contained HTML (data: URIs), sanitized with `x/net/html`
+- `internal/server` — JSON API (`X-Bookmarks` header on modifying requests = CSRF protection), WebSocket `/api/ws` sending `{"rev": N}`, snapshots served with a sandbox CSP, static files
+- `internal/auth` — bcrypt password, login rate limit, device tokens (only SHA-256 hashes stored)
+- `web/static/js/shared/` — `model.js` (state, the same operation rules as `ops.go`, applied optimistically) and `sync.js` (outbox, pull, WebSocket); **copied** to `extension/shared/`
+- `web/static/js/` — plain JS web app, no framework, no bundler: views in `views/`, offline snapshots in `offline.js` (Cache Storage), service worker `sw.js` (every static file must be listed, checked by a Go test)
+- `extension/lib/engine.js` — mirroring: all events and remote changes run in one serialized queue; browser tab id → synced id links in `chrome.storage.session`; reconciliation (`mirror.js` `matchTabs`) after a browser start, login and resume; capture queue (minimized capture window, never synchronized)
+
+## Rules
+
+- Operation semantics must stay the same in `internal/store/ops.go` and `web/static/js/shared/model.js`.
+- Closing the last browser window (quitting) must never close tabs on the server.
+- Clean, simple code; stdlib first. Dependencies: Go `golang.org/x/crypto`, `golang.org/x/net`; JS: none at runtime (Playwright for tests).
+- Every function covered by unit/integration tests, every user scenario by Playwright.

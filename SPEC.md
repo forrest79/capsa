@@ -47,7 +47,7 @@ Device  { id, name, kind: "extension"|"pwa", tokenHash, created, lastSeen }
 
 ## 5. API
 
-Authentication: `Authorization: Bearer <token>`, or the `session` HttpOnly cookie that carries the same token (the PWA uses the cookie, so iframes and the WebSocket are authenticated automatically).
+Authentication: `Authorization: Bearer <token>`, or the `bookmarks_session` HttpOnly cookie that carries the same token (the PWA uses the cookie, so iframes and the WebSocket are authenticated automatically). Every modifying request must carry the `X-Bookmarks` header (CSRF protection: browsers cannot add it to cross-site requests without CORS, which the server never allows).
 
 | method & path | |
 |---|---|
@@ -55,10 +55,11 @@ Authentication: `Authorization: Bearer <token>`, or the `session` HttpOnly cooki
 | `POST /api/logout` | revokes the current device |
 | `GET /api/state` | → `{rev, tabs, windows, groups, items}` (including tombstones) |
 | `GET /api/changes?since=<rev>` | → records with `rev > since`, plus `rev`; `{reset: true, …full state}` if `since < purgedRev` |
-| `POST /api/ops` `{ops:[…]}` | applies operations in order, → `{rev}` |
+| `POST /api/ops` `{ops:[…]}` | applies operations in order, → `{rev, skipped}`; invalid operations are skipped (a client never gets stuck retrying them) |
 | `GET /api/ws` | WebSocket; the server sends `{"rev": N}` on connect and after every change; the client pulls `/api/changes`. The client may authenticate with a first message `{"token": "…"}`; it pings every 20 s (keeps the MV3 service worker alive) |
 | `PUT /api/snapshots/{itemId}` | body: MHTML from `chrome.pageCapture`; converted to one HTML file, stored, `item.snapshot` set |
-| `GET /api/snapshots/{itemId}` | the snapshot, served with `Content-Security-Policy: sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:` (no scripts, opaque origin, no network) |
+| `GET /api/snapshots/{itemId}` | the snapshot, served with `Content-Security-Policy: sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:; frame-src data:; frame-ancestors 'self'` (no scripts, opaque origin, no network) |
+| `GET /api/status` | app version, revision, current device (renews the cookie) |
 | `GET /api/devices`, `DELETE /api/devices/{id}` | device management |
 
 ### Operations
@@ -108,6 +109,7 @@ All event handling runs through one serialized queue, so the extension's own act
 On every `{"rev"}` notification (and every 5 minutes via `chrome.alarms` as a fallback), pull the changes and apply them:
 
 - open tab closed elsewhere → close the local tab
+- tabs opened from the server are discarded (unloaded) as soon as their URL is committed — discarding earlier would lose the URL
 - new or restored tab not open locally → open it in the window mapped to its `win`; if there's none, the last focused window for phone tabs (`win` empty) or a new window for an unknown desktop window
 - URL changed by another device, with no pending local operation for that tab → navigate the local tab
 
@@ -121,7 +123,7 @@ Tab ids change across browser restarts, so the extension pairs local tabs with s
 4. Unmatched local tabs → `tab.put` (new in the session).
 5. Unmatched open server tabs → opened locally (**the server wins at startup**). This is how tabs from the phone appear on the desktop, and it also works when Chrome isn't set to *Continue where you left off*.
 
-A second desktop computer merges the same way and then mirrors the same session.
+A second desktop computer merges the same way and then mirrors the same session. Resuming after *Pause sync* reconciles the same way.
 
 ### Popup
 
@@ -131,7 +133,7 @@ A second desktop computer merges the same way and then mirrors the same session.
 - Recently closed: restore
 - Link to the web app
 
-Context menu on pages and links: *Save to group ▸ (groups…, New group…)*.
+Context menu on pages and links: *Save to group ▸ (groups…, New group…)*; *New group…* opens the popup to ask for the name.
 
 ### Snapshots (capture)
 
@@ -149,9 +151,9 @@ Installable (manifest, service worker, HTTPS), light/dark theme following the sy
 
 ### Screens
 
-- **Tabs**: sections per desktop window ("Window 1 · 23 tabs", or its name) plus *From phone*. Each row shows the favicon, title and domain. Tapping opens the URL in Chrome. The × button or a swipe closes the tab, with an *Undo* snackbar. A filter field searches title and URL. **Select mode** (long press) lets you close the tabs or save them to a group. **+** adds a URL. *Recently closed* sits at the bottom (restore).
+- **Tabs**: sections per desktop window ("Window 1 · 23 tabs", or its name) plus *From phone*. Each row shows the favicon, title and domain. Tapping opens the URL in Chrome. The × button or a swipe closes the tab, with an *Undo* snackbar; ⋮ offers open, save to group, copy link. A filter field searches title and URL. **Select mode** (the *Select* button) lets you close the tabs or save them to a group. **+** adds a URL. *Recently closed* sits at the bottom (restore).
 - **Groups**: list with item count and offline state (✓ all downloaded / n of m / capturing). The group view shows its items: tapping opens online, 📄 opens the snapshot. Item actions: move to tabs (it appears on the desktop), remove, capture again. Group actions: rename, delete, *Available offline* toggle, *Open all as tabs* (sends all items to the session).
-- **Reader**: the snapshot in a sandboxed iframe (`sandbox="allow-popups allow-popups-to-escape-sandbox"`) with a top bar (back, title, open original).
+- **Reader**: the snapshot in a sandboxed iframe (`sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"`) with a top bar (back, title, open original). `allow-same-origin` is needed only so the service worker can answer the request offline (Chrome bypasses service workers for opaque-origin frames); scripts never run (no `allow-scripts`) and the response's CSP `sandbox` makes the document's origin opaque.
 - **Settings**: devices (revoke), storage used on the phone, logout.
 - **Share target** (`share_target` in the manifest): sharing a page from Chrome opens a small sheet: *Add to tabs* (default) or *Save to group ▸*. The URL is taken from `url`, or extracted from `text` (Android Chrome often puts it there).
 
@@ -164,7 +166,7 @@ Installable (manifest, service worker, HTTPS), light/dark theme following the sy
 ## 9. Security
 
 - Single user, bcrypt password hash (`bookmarks hash-password`), random 256-bit device tokens; only SHA-256 hashes are stored.
-- Cookie `HttpOnly; Secure; SameSite=Strict` (`insecureCookie` for development only). Mutating API calls from the cookie must carry `Content-Type: application/json` (CSRF protection together with SameSite).
+- Cookie `HttpOnly; Secure; SameSite=Lax`, renewed by `/api/status` (Chrome caps cookies at 400 days); `insecureCookie` for development only. Modifying API calls must carry the `X-Bookmarks` header (CSRF protection). The WebSocket accepts the cookie only from the same origin; the extension authenticates with its token as the first message.
 - Snapshots are untrusted HTML: served with a sandbox CSP and shown in a sandboxed iframe, so they never run with the app's origin.
 - Login rate limit: 5 failures per minute per IP.
 
@@ -199,7 +201,7 @@ Installable (manifest, service worker, HTTPS), light/dark theme following the sy
 
 ## 13. Implementation steps
 
-Each step is one atomic commit, with tests:
+All implemented:
 
 1. Go skeleton: config, `hash-password`, auth and devices, JSON store
 2. State, operations, changes, purge + API
