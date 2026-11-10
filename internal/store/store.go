@@ -1,0 +1,332 @@
+// Package store keeps the synchronized state (tabs, windows, groups, items, devices) in one JSON file
+// and page snapshots in files next to it.
+//
+// Every change gets the next global revision; clients pull the records changed since the revision they know.
+package store
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+)
+
+var ErrNotFound = errors.New("not found")
+
+// Tab is an open (or recently closed) tab of the shared session.
+type Tab struct {
+	ID      string  `json:"id"`
+	URL     string  `json:"url"`
+	Title   string  `json:"title"`
+	Favicon string  `json:"favicon"`
+	Win     string  `json:"win"` // window id; "" for tabs added on the phone and not opened on a desktop yet
+	Pos     float64 `json:"pos"`
+	Pinned  bool    `json:"pinned"`
+	Closed  int64   `json:"closed"` // unix ms; 0 = open
+	Created int64   `json:"created"`
+	Updated int64   `json:"updated"`
+	Rev     int64   `json:"rev"`
+	By      string  `json:"by"` // device id of the last change
+}
+
+// Window is a desktop browser window.
+type Window struct {
+	ID   string  `json:"id"`
+	Name string  `json:"name"`
+	Pos  float64 `json:"pos"`
+	Rev  int64   `json:"rev"`
+	By   string  `json:"by"`
+}
+
+// Group is a named, saved list of pages.
+type Group struct {
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	Pos     float64 `json:"pos"`
+	Offline bool    `json:"offline"`
+	Deleted int64   `json:"deleted"`
+	Created int64   `json:"created"`
+	Updated int64   `json:"updated"`
+	Rev     int64   `json:"rev"`
+	By      string  `json:"by"`
+}
+
+// Snapshot describes the stored offline copy of an item's page.
+type Snapshot struct {
+	Size     int64 `json:"size"`
+	Captured int64 `json:"captured"`
+}
+
+// Item is a page saved in a group.
+type Item struct {
+	ID           string    `json:"id"`
+	Group        string    `json:"group"`
+	URL          string    `json:"url"`
+	Title        string    `json:"title"`
+	Favicon      string    `json:"favicon"`
+	Pos          float64   `json:"pos"`
+	Snapshot     *Snapshot `json:"snapshot"`
+	WantSnapshot int64     `json:"wantSnapshot"` // a new capture is wanted when newer than Snapshot.Captured
+	Deleted      int64     `json:"deleted"`
+	Created      int64     `json:"created"`
+	Updated      int64     `json:"updated"`
+	Rev          int64     `json:"rev"`
+	By           string    `json:"by"`
+}
+
+// Device is one login (a browser extension or the web app).
+type Device struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	TokenHash string `json:"tokenHash"`
+	Created   int64  `json:"created"`
+	LastSeen  int64  `json:"lastSeen"`
+}
+
+// Changes are the records changed after a revision. Reset means the client must replace its whole state.
+type Changes struct {
+	Rev     int64    `json:"rev"`
+	Reset   bool     `json:"reset"`
+	Tabs    []Tab    `json:"tabs"`
+	Windows []Window `json:"windows"`
+	Groups  []Group  `json:"groups"`
+	Items   []Item   `json:"items"`
+}
+
+// file is the persisted form (sorted lists keep the file stable).
+type file struct {
+	Rev       int64    `json:"rev"`
+	PurgedRev int64    `json:"purgedRev"`
+	Tabs      []Tab    `json:"tabs"`
+	Windows   []Window `json:"windows"`
+	Groups    []Group  `json:"groups"`
+	Items     []Item   `json:"items"`
+	Devices   []Device `json:"devices"`
+}
+
+// Store is the state, safe for concurrent use.
+type Store struct {
+	dir       string
+	retention time.Duration
+	now       func() time.Time
+
+	mu        sync.Mutex
+	rev       int64
+	purgedRev int64 // changes older than this cannot be served incrementally
+	tabs      map[string]*Tab
+	windows   map[string]*Window
+	groups    map[string]*Group
+	items     map[string]*Item
+	devices   map[string]*Device
+
+	subMu sync.Mutex
+	subs  map[chan int64]struct{}
+}
+
+// Open loads the state from dir (state.json, snapshots/), creating them when missing.
+func Open(dir string, retention time.Duration) (*Store, error) {
+	if err := os.MkdirAll(filepath.Join(dir, "snapshots"), 0o700); err != nil {
+		return nil, err
+	}
+	s := &Store{
+		dir: dir, retention: retention, now: time.Now,
+		tabs: map[string]*Tab{}, windows: map[string]*Window{}, groups: map[string]*Group{},
+		items: map[string]*Item{}, devices: map[string]*Device{}, subs: map[chan int64]struct{}{},
+	}
+	b, err := os.ReadFile(s.statePath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var f file
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, fmt.Errorf("%s: %w", s.statePath(), err)
+	}
+	s.rev, s.purgedRev = f.Rev, f.PurgedRev
+	fill(s.tabs, f.Tabs, func(t Tab) string { return t.ID })
+	fill(s.windows, f.Windows, func(w Window) string { return w.ID })
+	fill(s.groups, f.Groups, func(g Group) string { return g.ID })
+	fill(s.items, f.Items, func(i Item) string { return i.ID })
+	fill(s.devices, f.Devices, func(d Device) string { return d.ID })
+	return s, nil
+}
+
+func fill[T any](m map[string]*T, list []T, id func(T) string) {
+	for i := range list {
+		m[id(list[i])] = &list[i]
+	}
+}
+
+func (s *Store) statePath() string { return filepath.Join(s.dir, "state.json") }
+
+func (s *Store) nowMs() int64 { return s.now().UnixMilli() }
+
+// Rev returns the current revision.
+func (s *Store) Rev() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rev
+}
+
+// State returns everything (including tombstones), with Reset set.
+func (s *Store) State() Changes {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.changesLocked(-1)
+	c.Reset = true
+	return c
+}
+
+// Changes returns the records changed after since, or the whole state with Reset
+// when since is older than the oldest purged record.
+func (s *Store) Changes(since int64) Changes {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if since < s.purgedRev || since > s.rev {
+		c := s.changesLocked(-1)
+		c.Reset = true
+		return c
+	}
+	return s.changesLocked(since)
+}
+
+func (s *Store) changesLocked(since int64) Changes {
+	return Changes{
+		Rev:     s.rev,
+		Tabs:    changed(s.tabs, since, func(t *Tab) int64 { return t.Rev }),
+		Windows: changed(s.windows, since, func(w *Window) int64 { return w.Rev }),
+		Groups:  changed(s.groups, since, func(g *Group) int64 { return g.Rev }),
+		Items:   changed(s.items, since, func(i *Item) int64 { return i.Rev }),
+	}
+}
+
+func changed[T any](m map[string]*T, since int64, rev func(*T) int64) []T {
+	out := []T{}
+	for _, v := range m {
+		if rev(v) > since {
+			out = append(out, *v)
+		}
+	}
+	slices.SortFunc(out, func(a, b T) int { return cmp.Compare(rev(&a), rev(&b)) })
+	return out
+}
+
+// Subscribe returns a channel that receives the new revision after every change
+// (only the latest revision is kept when the receiver is slow) and a function to unsubscribe.
+func (s *Store) Subscribe() (<-chan int64, func()) {
+	ch := make(chan int64, 1)
+	s.subMu.Lock()
+	s.subs[ch] = struct{}{}
+	s.subMu.Unlock()
+	return ch, func() {
+		s.subMu.Lock()
+		delete(s.subs, ch)
+		s.subMu.Unlock()
+	}
+}
+
+func (s *Store) notify(rev int64) {
+	s.subMu.Lock()
+	defer s.subMu.Unlock()
+	for ch := range s.subs {
+		select {
+		case <-ch: // drop the older revision
+		default:
+		}
+		ch <- rev
+	}
+}
+
+// saveLocked writes the state atomically (temporary file, fsync, rename).
+func (s *Store) saveLocked() error {
+	f := file{
+		Rev: s.rev, PurgedRev: s.purgedRev,
+		Tabs:    sorted(s.tabs, func(t *Tab) string { return t.ID }),
+		Windows: sorted(s.windows, func(w *Window) string { return w.ID }),
+		Groups:  sorted(s.groups, func(g *Group) string { return g.ID }),
+		Items:   sorted(s.items, func(i *Item) string { return i.ID }),
+		Devices: sorted(s.devices, func(d *Device) string { return d.ID }),
+	}
+	b, err := json.MarshalIndent(f, "", "\t")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(s.statePath(), b)
+}
+
+func sorted[T any](m map[string]*T, id func(*T) string) []T {
+	out := make([]T, 0, len(m))
+	for _, v := range m {
+		out = append(out, *v)
+	}
+	slices.SortFunc(out, func(a, b T) int { return cmp.Compare(id(&a), id(&b)) })
+	return out
+}
+
+func writeAtomic(path string, b []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// purgeLocked removes tombstones older than the retention period; it reports whether anything was removed.
+func (s *Store) purgeLocked() bool {
+	limit := s.nowMs() - s.retention.Milliseconds()
+	purged := false
+	drop := func(rev int64) {
+		purged = true
+		s.purgedRev = max(s.purgedRev, rev)
+	}
+	emptied := map[string]bool{}
+	for id, t := range s.tabs {
+		if t.Closed != 0 && t.Closed < limit {
+			delete(s.tabs, id)
+			emptied[t.Win] = true
+			drop(t.Rev)
+		}
+	}
+	for id, g := range s.groups {
+		if g.Deleted != 0 && g.Deleted < limit {
+			delete(s.groups, id)
+			drop(g.Rev)
+		}
+	}
+	for id, it := range s.items {
+		if it.Deleted != 0 && it.Deleted < limit {
+			delete(s.items, id)
+			os.Remove(s.snapshotPath(id))
+			drop(it.Rev)
+		}
+	}
+	// Windows whose last tab was purged are forgotten (clients only show windows with tabs).
+	for _, t := range s.tabs {
+		delete(emptied, t.Win)
+	}
+	for id := range emptied {
+		delete(s.windows, id)
+	}
+	return purged
+}
