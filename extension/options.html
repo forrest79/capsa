@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bookmarks – options</title>
+<link rel="stylesheet" href="popup.css">
+<script type="module" src="options.js"></script>
+</head>
+<body class="options">
+<h1>Bookmarks</h1>
+
+<section id="login-section" hidden>
+  <h2>Connect to the server</h2>
+  <form id="login-form">
+    <label>Server URL <input name="server" type="url" placeholder="https://bookmarks.example.com" required></label>
+    <label>Username <input name="username" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <label>Device name <input name="deviceName" required></label>
+    <p class="muted">After connecting, the tabs of this browser and the tabs on the server are merged:
+      tabs from your other devices are opened here, and tabs open here appear on the other devices.</p>
+    <p id="login-error" class="error" role="alert"></p>
+    <div><button class="primary">Connect</button></div>
+  </form>
+</section>
+
+<section id="account-section" hidden>
+  <h2>Connected</h2>
+  <p id="account"></p>
+  <button id="logout">Disconnect</button>
+</section>
+
+<section id="settings-section" hidden>
+  <h2>Settings</h2>
+  <form id="settings-form">
+    <label class="check"><input type="checkbox" name="includePinned"> Synchronize pinned tabs</label>
+    <label class="check"><input type="checkbox" name="capture"> Capture pages of offline groups on this computer</label>
+    <label class="check"><input type="checkbox" name="lazy"> Open tabs from other devices unloaded (they load when you switch to them)</label>
+    <label class="check"><input type="checkbox" name="paused"> Pause synchronization</label>
+    <p id="settings-saved" class="ok" role="status"></p>
+  </form>
+</section>
+</body>
+</html>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bookmarks</title>
+<link rel="stylesheet" href="popup.css">
+<script type="module" src="popup.js"></script>
+</head>
+<body class="popup">
+<header>
+  <h1>Bookmarks</h1>
+  <span id="status" class="status" role="status"></span>
+</header>
+
+<section id="setup" hidden>
+  <p>Connect the extension to your Bookmarks server.</p>
+  <button id="open-options" class="primary">Set up</button>
+</section>
+
+<section id="pending" hidden>
+  <h2>Save to a new group</h2>
+  <p id="pending-title" class="muted"></p>
+  <form id="pending-form" class="row">
+    <input id="pending-name" class="grow" placeholder="Group name" aria-label="Group name" required>
+    <button class="primary">Save</button>
+    <button type="button" id="pending-cancel">Cancel</button>
+  </form>
+</section>
+
+<div id="main" hidden>
+  <section>
+    <h2>Save to group</h2>
+    <form id="save-form">
+      <div class="scope" role="radiogroup" aria-label="What to save">
+        <label><input type="radio" name="scope" value="current" checked>This tab</label>
+        <label><input type="radio" name="scope" value="selected"><span id="selected-label">Selected</span></label>
+        <label><input type="radio" name="scope" value="window">All in window</label>
+      </div>
+      <div class="row">
+        <select id="group" class="grow" aria-label="Group"></select>
+      </div>
+      <div class="row" id="new-group-row">
+        <input id="new-group" class="grow" placeholder="New group name" aria-label="New group name">
+      </div>
+      <div class="row">
+        <label class="check grow"><input type="checkbox" id="close">Close after saving</label>
+        <button class="primary">Save</button>
+      </div>
+      <p id="save-result" class="error" role="status"></p>
+    </form>
+  </section>
+
+  <section>
+    <h2>Groups</h2>
+    <ul id="groups"></ul>
+  </section>
+
+  <section id="closed-section">
+    <h2>Recently closed</h2>
+    <ul id="closed"></ul>
+  </section>
+
+  <footer>
+    <label class="check grow"><input type="checkbox" id="paused">Pause sync</label>
+    <button id="web-app" class="link">Web app</button>
+    <button id="options" class="link">Options</button>
+  </footer>
+</div>
+</body>
+</html>

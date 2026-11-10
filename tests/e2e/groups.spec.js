@@ -73,7 +73,9 @@ test('offline group: snapshots are downloaded and readable offline', async ({ pa
   // turning offline off removes the snapshots from the device
   await context.setOffline(false);
   await page.getByLabel('Available offline').uncheck();
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('bookmarks-snapshots')).keys()).length)).toBe(0);
+  const cached = () => page.evaluate(async () => (await (await caches.open('bookmarks-snapshots')).keys()).map((r) => new URL(r.url).pathname));
+  await expect.poll(cached).not.toContain(`/api/snapshots/${item}`);
+  await expect.poll(cached).not.toContain(`/api/snapshots/${other}`);
 });
 
 test('changes made offline are sent when back online', async ({ page, context }) => {

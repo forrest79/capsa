@@ -1,0 +1,578 @@
+// The extension's synchronization engine: mirrors the browser's tabs to the server and back,
+// pairs tabs again after a browser start, captures page snapshots, and performs the popup's actions.
+//
+// Every browser event and every remote change is handled in one serialized queue, so the engine's own
+// actions (opening and closing tabs) are linked before their events are processed and never echo back.
+
+import { Sync, createClient } from '../shared/sync.js';
+import { groupItems, groups, isSyncableUrl, needsSnapshot, openTabs, recentlyClosed, uuid } from '../shared/model.js';
+import { faviconOf, matchTabs, normalizeUrl, sameOrder, tabUpdate } from './mirror.js';
+
+const local = chrome.storage.local;
+const session = chrome.storage.session; // cleared when the browser (or the extension) restarts
+
+export const DEFAULTS = {
+  server: '', token: '', deviceId: '', deviceName: '', username: '',
+  includePinned: false, capture: true, lazy: true, paused: false,
+};
+
+const MAX_CAPTURE_ATTEMPTS = 3;
+const CAPTURE_TIMEOUT = 60_000;
+const CAPTURE_SETTLE = 3000;
+
+export async function getConfig() {
+  const { config } = await local.get('config');
+  return { ...DEFAULTS, ...config };
+}
+
+const syncStorage = {
+  get: async (key) => (await local.get('sync.' + key))['sync.' + key],
+  set: (key, value) => local.set({ ['sync.' + key]: value }),
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export class Engine {
+  constructor({ onChanged = () => {} } = {}) {
+    this.onChanged = onChanged;
+    this.chain = Promise.resolve();
+    this.config = { ...DEFAULTS };
+    this.sync = null;
+    this.links = new Map(); // browser tab id → synced tab id
+    this.winLinks = new Map(); // browser window id → synced window id
+    this.captureWindowId = null;
+    this.captureReady = Promise.resolve();
+    this.updateTimers = new Map();
+  }
+
+  // Runs fn after everything queued before it; errors are logged, never break the queue.
+  queue(fn) {
+    const run = this.chain.then(fn).catch((e) => console.error('bookmarks:', e));
+    this.chain = run;
+    return run;
+  }
+
+  async init() {
+    this.config = await getConfig();
+    const s = await session.get(['links', 'winLinks', 'started', 'captureWindowId']);
+    this.links = new Map(s.links || []);
+    this.winLinks = new Map(s.winLinks || []);
+    this.captureWindowId = s.captureWindowId ?? null;
+    if (!this.configured()) return;
+    await this.startSync();
+    if (!s.started) {
+      // A new browser session (or the extension was reloaded): pair the tabs again.
+      await session.set({ started: true });
+      this.queue(() => this.reconcile());
+    }
+  }
+
+  configured() {
+    return Boolean(this.config.server && this.config.token);
+  }
+
+  active() {
+    return this.configured() && !this.config.paused && this.sync && !this.sync.stopped;
+  }
+
+  async startSync() {
+    this.sync?.stop();
+    const base = this.config.server;
+    this.client = createClient(base, this.config.token);
+    this.sync = await new Sync({
+      client: this.client,
+      storage: syncStorage,
+      wsUrl: base.replace(/^http/, 'ws') + '/api/ws',
+      wsToken: this.config.token,
+      onChange: (sync, changes) => {
+        if (changes) this.queue(() => this.applyRemote(changes));
+        this.changed();
+      },
+      onStatus: () => this.changed(),
+      onUnauthorized: () => this.queue(() => this.logout(false)),
+    }).load();
+    this.sync.connect();
+    this.sync.flush();
+  }
+
+  changed() {
+    clearTimeout(this.changedTimer);
+    this.changedTimer = setTimeout(() => {
+      this.onChanged(this);
+      this.scheduleCapture();
+    }, 200);
+  }
+
+  async saveLinks() {
+    await session.set({ links: [...this.links], winLinks: [...this.winLinks] });
+  }
+
+  tabIdOf(syncId) {
+    for (const [tabId, id] of this.links) if (id === syncId) return tabId;
+    return undefined;
+  }
+
+  // Tabs that take part in synchronization: normal, non-incognito windows, not the capture window.
+  async eligible(tab) {
+    if (tab.incognito || tab.windowId === this.captureWindowId) return false;
+    try {
+      return (await chrome.windows.get(tab.windowId)).type === 'normal';
+    } catch {
+      return false;
+    }
+  }
+
+  // ---- local → server
+
+  // Debounced per tab: titles and favicons change several times while a page loads.
+  tabUpdated(tabId) {
+    clearTimeout(this.updateTimers.get(tabId));
+    this.updateTimers.set(tabId, setTimeout(() => {
+      this.updateTimers.delete(tabId);
+      this.queue(() => this.onTabChanged(tabId));
+    }, 500));
+  }
+
+  async onTabChanged(tabId) {
+    if (!this.active()) return;
+    await this.captureReady;
+    let tab;
+    try {
+      tab = await chrome.tabs.get(tabId);
+    } catch {
+      return; // closed meanwhile
+    }
+    if (!(await this.eligible(tab))) return;
+    let syncId = this.links.get(tabId);
+    if (tab.pinned && !this.config.includePinned) {
+      if (syncId) {
+        this.links.delete(tabId);
+        await this.saveLinks();
+        await this.sync.enqueue({ op: 'tab.close', id: syncId });
+      }
+      return;
+    }
+    const url = tab.url || tab.pendingUrl;
+    if (!isSyncableUrl(url)) return;
+    const rec = syncId ? this.sync.view().tabs[syncId] : undefined;
+    if (rec?.closed) return; // closed on another device: applyRemote closes it
+    const win = await this.winOf(tab.windowId);
+    if (!syncId) {
+      syncId = uuid();
+      this.links.set(tabId, syncId);
+      await this.saveLinks();
+    }
+    const op = tabUpdate(syncId, rec, {
+      url,
+      title: tab.title || '',
+      favicon: faviconOf(tab),
+      win,
+      pinned: tab.pinned,
+      titleKnown: tab.status === 'complete' && !tab.discarded && Boolean(tab.title) && tab.title !== url,
+    });
+    if (op) await this.sync.enqueue(op);
+  }
+
+  async winOf(windowId) {
+    let win = this.winLinks.get(windowId);
+    if (!win) {
+      win = uuid();
+      this.winLinks.set(windowId, win);
+      await this.saveLinks();
+      await this.sync.enqueue({ op: 'window.put', id: win });
+    }
+    return win;
+  }
+
+  async onTabRemoved(tabId, { windowId, isWindowClosing }) {
+    const syncId = this.links.get(tabId);
+    if (!syncId) return;
+    this.links.delete(tabId);
+    await this.saveLinks();
+    if (!this.active()) return;
+    if (isWindowClosing) {
+      const others = (await chrome.windows.getAll({ windowTypes: ['normal'] }))
+        .filter((w) => w.id !== windowId && w.id !== this.captureWindowId && !w.incognito);
+      if (!others.length) return; // the last window is closing (the browser quits): keep the session
+    }
+    await this.sync.enqueue({ op: 'tab.close', id: syncId });
+  }
+
+  onWindowRemoved(windowId) {
+    if (windowId === this.captureWindowId) {
+      this.captureWindowId = null;
+      session.set({ captureWindowId: null });
+    }
+    if (this.winLinks.delete(windowId)) this.saveLinks();
+  }
+
+  scheduleOrder() {
+    clearTimeout(this.orderTimer);
+    this.orderTimer = setTimeout(() => this.queue(() => this.sendOrder()), 1000);
+  }
+
+  async sendOrder() {
+    if (!this.active()) return;
+    const ids = [];
+    for (const w of await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] })) {
+      if (w.incognito || w.id === this.captureWindowId) continue;
+      for (const t of w.tabs.sort((a, b) => a.index - b.index)) {
+        const id = this.links.get(t.id);
+        if (id) ids.push(id);
+      }
+    }
+    const linked = new Set(ids);
+    const current = openTabs(this.sync.view()).filter((t) => linked.has(t.id)).map((t) => t.id);
+    if (!sameOrder(ids, current)) await this.sync.enqueue({ op: 'tabs.order', ids });
+  }
+
+  // ---- server → local
+
+  async applyRemote(changes) {
+    if (!this.active()) return;
+    if (changes.reset) {
+      await this.reconcile();
+      return;
+    }
+    const view = this.sync.view();
+    const toOpen = [];
+    for (const { id } of changes.tabs || []) {
+      const rec = view.tabs[id];
+      if (!rec) continue;
+      const tabId = this.tabIdOf(id);
+      if (rec.closed) {
+        if (tabId !== undefined) {
+          this.links.delete(tabId);
+          await this.saveLinks();
+          await chrome.tabs.remove(tabId).catch(() => {});
+        }
+      } else if (tabId === undefined) {
+        if (!rec.pinned || this.config.includePinned) toOpen.push(rec);
+      } else if (rec.by !== this.config.deviceId && !this.sync.hasPending(id)) {
+        const tab = await chrome.tabs.get(tabId).catch(() => null);
+        if (tab && normalizeUrl(tab.url || tab.pendingUrl) !== normalizeUrl(rec.url)) await chrome.tabs.update(tabId, { url: rec.url });
+      }
+    }
+    await this.openRemote(toOpen);
+  }
+
+  // Opens server tabs locally: in the window mapped to their window; tabs from the phone (and of forgotten
+  // windows) in the last focused window; tabs of another desktop window in a new window.
+  async openRemote(recs) {
+    if (!recs.length) return;
+    const normal = (await chrome.windows.getAll({ windowTypes: ['normal'] })).filter((w) => !w.incognito && w.id !== this.captureWindowId);
+    const byWin = new Map();
+    for (const [windowId, win] of this.winLinks) if (normal.some((w) => w.id === windowId)) byWin.set(win, windowId);
+    let focused = null;
+    try {
+      focused = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
+    } catch {
+      // No window.
+    }
+    if (!focused || focused.incognito || focused.id === this.captureWindowId) focused = normal[0] || null;
+    const windows = this.sync.view().windows;
+
+    for (const rec of [...recs].sort((a, b) => a.pos - b.pos)) {
+      let windowId = byWin.get(rec.win);
+      if (windowId === undefined && (!rec.win || !windows[rec.win]) && focused) windowId = focused.id;
+      let tab;
+      if (windowId === undefined) {
+        const w = await chrome.windows.create({ url: rec.url, focused: false });
+        tab = w.tabs[0];
+        if (rec.win) {
+          this.winLinks.set(w.id, rec.win);
+          byWin.set(rec.win, w.id);
+        }
+        if (!focused) focused = w;
+      } else {
+        tab = await chrome.tabs.create({ windowId, url: rec.url, active: false });
+      }
+      this.links.set(tab.id, rec.id);
+      await this.saveLinks();
+      if (this.config.lazy) this.discardWhenCommitted(tab.id);
+    }
+  }
+
+  // Unloads a background tab as soon as its URL is committed (discarding it earlier would lose the URL).
+  async discardWhenCommitted(tabId) {
+    for (let i = 0; i < 50; i++) {
+      await sleep(200);
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      if (!tab || tab.active || tab.discarded) return;
+      if (isSyncableUrl(tab.url)) {
+        await chrome.tabs.discard(tabId).catch(() => {});
+        return;
+      }
+    }
+  }
+
+  // Pairs the browser's tabs with the server's (browser start, login, resume): matched tabs are linked,
+  // unmatched local tabs are added to the session, unmatched server tabs are opened (the server wins).
+  async reconcile() {
+    if (!this.active()) return;
+    await this.sync.flush();
+    const view = this.sync.view();
+    const remote = openTabs(view).filter((r) => this.config.includePinned || !r.pinned);
+    const local = await this.localTabs();
+    const m = matchTabs(local, remote);
+    this.links = new Map(m.pairs);
+    this.winLinks = new Map([...m.windows].filter(([, win]) => view.windows[win]));
+    await this.saveLinks();
+    for (const t of local) await this.onTabChanged(t.id);
+    await this.openRemote(m.unmatchedRemote);
+    await this.sendOrder();
+  }
+
+  async localTabs() {
+    const out = [];
+    for (const w of await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] })) {
+      if (w.incognito || w.id === this.captureWindowId) continue;
+      for (const t of w.tabs.sort((a, b) => a.index - b.index)) {
+        const url = t.url || t.pendingUrl;
+        if (isSyncableUrl(url) && (this.config.includePinned || !t.pinned)) out.push({ id: t.id, windowId: w.id, url });
+      }
+    }
+    return out;
+  }
+
+  // Periodic check: tabs whose events were missed are synchronized, stale links dropped.
+  async verify() {
+    if (!this.active()) return;
+    const existing = new Set((await chrome.tabs.query({})).map((t) => t.id));
+    let dropped = false;
+    for (const tabId of this.links.keys()) {
+      if (!existing.has(tabId)) {
+        this.links.delete(tabId);
+        dropped = true;
+      }
+    }
+    if (dropped) await this.saveLinks();
+    for (const t of await this.localTabs()) if (!this.links.has(t.id)) await this.onTabChanged(t.id);
+  }
+
+  // ---- snapshots
+
+  scheduleCapture() {
+    clearTimeout(this.captureTimer);
+    this.captureTimer = setTimeout(() => this.runCapture(), 1000);
+  }
+
+  // Captures the items that need a snapshot, one at a time; each is tried at most MAX_CAPTURE_ATTEMPTS times
+  // (counted again after a new recapture request).
+  async runCapture() {
+    if (this.capturing || !this.active() || !this.config.capture) return;
+    this.capturing = true;
+    const done = new Set();
+    try {
+      const { attempts = {} } = await local.get('attempts');
+      for (;;) {
+        const view = this.sync.view();
+        const item = Object.values(view.items).find((it) => !done.has(it.id) && needsSnapshot(view, it) &&
+          !(attempts[it.id]?.want === (it.wantSnapshot || 0) && attempts[it.id].count >= MAX_CAPTURE_ATTEMPTS));
+        if (!item) break;
+        done.add(item.id);
+        try {
+          await this.captureItem(item);
+          delete attempts[item.id];
+        } catch (e) {
+          const want = item.wantSnapshot || 0;
+          const prev = attempts[item.id]?.want === want ? attempts[item.id].count : 0;
+          attempts[item.id] = { want, count: prev + 1, error: String(e?.message || e) };
+          console.warn('bookmarks: capture failed', item.url, e);
+        }
+        await local.set({ attempts });
+        await this.sync.flush();
+      }
+    } finally {
+      this.capturing = false;
+      await this.closeCaptureWindow();
+    }
+  }
+
+  async captureItem(item, tabId = null) {
+    let tab = null;
+    let temporary = false;
+    if (tabId !== null) {
+      tab = await chrome.tabs.get(tabId);
+    } else {
+      tab = (await chrome.tabs.query({})).find((t) => !t.incognito && !t.discarded && t.status === 'complete' &&
+        normalizeUrl(t.url) === normalizeUrl(item.url));
+    }
+    if (!tab) {
+      tab = await this.openCaptureTab(item.url);
+      temporary = true;
+    }
+    try {
+      const mhtml = await chrome.pageCapture.saveAsMHTML({ tabId: tab.id });
+      await this.client.request('PUT', `/api/snapshots/${item.id}`, mhtml);
+    } finally {
+      if (temporary) await chrome.tabs.remove(tab.id).catch(() => {});
+    }
+  }
+
+  // Opens a page in the minimized capture window (never synchronized) and waits until it has loaded.
+  async openCaptureTab(url) {
+    this.captureReady = (async () => {
+      if (this.captureWindowId !== null) {
+        try {
+          await chrome.windows.get(this.captureWindowId);
+          return;
+        } catch {
+          this.captureWindowId = null;
+        }
+      }
+      const w = await chrome.windows.create({ url: 'about:blank', state: 'minimized', focused: false });
+      this.captureWindowId = w.id;
+      await session.set({ captureWindowId: w.id });
+    })();
+    await this.captureReady;
+    const tab = await chrome.tabs.create({ windowId: this.captureWindowId, url, active: true });
+    const deadline = Date.now() + CAPTURE_TIMEOUT;
+    for (;;) {
+      const t = await chrome.tabs.get(tab.id);
+      if (t.status === 'complete' && t.url && t.url !== 'about:blank') break;
+      if (Date.now() > deadline) {
+        await chrome.tabs.remove(tab.id).catch(() => {});
+        throw new Error('page load timeout');
+      }
+      await sleep(250);
+    }
+    await sleep(CAPTURE_SETTLE); // late content (lazy images, fonts)
+    return tab;
+  }
+
+  async closeCaptureWindow() {
+    if (this.captureWindowId === null) return;
+    const id = this.captureWindowId;
+    this.captureWindowId = null;
+    await session.set({ captureWindowId: null });
+    await chrome.windows.remove(id).catch(() => {});
+  }
+
+  // ---- actions (popup, context menu)
+
+  async login({ server, username, password, deviceName }) {
+    server = server.trim().replace(/\/+$/, '');
+    if (!/^https?:\/\/[^/]+/.test(server)) throw new Error('The server URL must start with https://');
+    const name = deviceName.trim() || 'Chrome';
+    let res;
+    try {
+      res = await fetch(server + '/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Bookmarks': '1' },
+        body: JSON.stringify({ username, password, device: { name, kind: 'extension' } }),
+      });
+    } catch {
+      throw new Error('The server is not reachable.');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    await this.saveConfig({ server, username, token: data.token, deviceId: data.device.id, deviceName: name, paused: false });
+    // A new login starts from the server's state.
+    await local.remove(['sync.state', 'sync.outbox', 'attempts']);
+    await this.startSync();
+    await session.set({ started: true });
+    this.queue(() => this.reconcile());
+  }
+
+  async logout(callServer = true) {
+    if (callServer && this.client) await this.client.request('POST', '/api/logout').catch(() => {});
+    this.sync?.stop();
+    this.sync = null;
+    this.links.clear();
+    this.winLinks.clear();
+    await this.saveLinks();
+    await local.remove(['sync.state', 'sync.outbox', 'attempts']);
+    await this.saveConfig({ token: '', deviceId: '' });
+    this.onChanged(this);
+  }
+
+  async saveConfig(patch) {
+    this.config = { ...this.config, ...patch };
+    await local.set({ config: this.config });
+  }
+
+  async setSettings(patch) {
+    const resync = (patch.paused === false && this.config.paused) || (patch.includePinned !== undefined && patch.includePinned !== this.config.includePinned);
+    await this.saveConfig(patch);
+    if (resync) await this.reconcile();
+    this.changed();
+  }
+
+  // Saves tabs ('current' | 'selected' | 'window') to a group (groupId, or a new group named newGroup).
+  // Pages of an offline group are captured from their tabs first; then the tabs are closed if asked.
+  async saveTabs({ scope, groupId, newGroup, close }) {
+    const query = { current: { active: true }, selected: { highlighted: true }, window: {} }[scope] || { active: true };
+    const tabs = (await chrome.tabs.query({ ...query, lastFocusedWindow: true })).filter((t) => isSyncableUrl(t.url));
+    if (!tabs.length) throw new Error('No web pages to save.');
+    const ops = [];
+    if (!groupId) {
+      groupId = uuid();
+      ops.push({ op: 'group.put', id: groupId, name: newGroup.trim() || 'Saved' });
+    }
+    const saved = tabs.map((t) => ({ tab: t, id: uuid() }));
+    for (const { tab, id } of saved) ops.push({ op: 'item.put', id, group: groupId, url: tab.url, title: tab.title, favicon: faviconOf(tab) });
+    await this.sync.enqueue(...ops);
+    await this.captureSaved(groupId, saved);
+    if (close) await chrome.tabs.remove(tabs.map((t) => t.id));
+    return { saved: tabs.length };
+  }
+
+  async saveUrl({ url, title, favicon = '', groupId, tabId = null }) {
+    const id = uuid();
+    await this.sync.enqueue({ op: 'item.put', id, group: groupId, url, title, favicon });
+    if (tabId !== null) await this.captureSaved(groupId, [{ tab: { id: tabId, url }, id }]);
+  }
+
+  // Pages saved into an offline group are captured right away from their (loaded) tabs.
+  async captureSaved(groupId, saved) {
+    if (!this.config.capture || !this.sync.view().groups[groupId]?.offline) return;
+    await this.sync.flush(); // the items must exist on the server
+    for (const { tab, id } of saved) {
+      try {
+        const t = await chrome.tabs.get(tab.id);
+        if (t.discarded || normalizeUrl(t.url) !== normalizeUrl(tab.url)) continue; // the queue loads it later
+        await this.captureItem({ id, url: t.url }, t.id);
+      } catch (e) {
+        console.warn('bookmarks: capture failed', tab.url, e);
+      }
+    }
+    await this.sync.flush();
+  }
+
+  async openGroup({ id, newWindow }) {
+    const urls = groupItems(this.sync.view(), id).map((it) => it.url);
+    if (!urls.length) return;
+    if (newWindow) {
+      await chrome.windows.create({ url: urls });
+    } else {
+      const w = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
+      for (const url of urls) await chrome.tabs.create({ windowId: w.id, url, active: false });
+    }
+  }
+
+  // A summary for the popup.
+  async summary() {
+    const view = this.sync?.view();
+    const highlighted = (await chrome.tabs.query({ highlighted: true, lastFocusedWindow: true })).length;
+    const { pendingSave } = await session.get('pendingSave');
+    const { attempts = {} } = await local.get('attempts');
+    return {
+      configured: this.configured(),
+      config: { ...this.config, token: undefined },
+      status: this.sync ? this.sync.status() : null,
+      tabs: view ? openTabs(view).length : 0,
+      highlighted,
+      groups: view ? groups(view).map((g) => {
+        const items = groupItems(view, g.id);
+        return {
+          id: g.id, name: g.name, offline: g.offline, count: items.length,
+          captured: items.filter((it) => it.snapshot && !needsSnapshot(view, it)).length,
+          failed: items.filter((it) => attempts[it.id]?.count >= MAX_CAPTURE_ATTEMPTS).length,
+        };
+      }) : [],
+      closed: view ? recentlyClosed(view, 10) : [],
+      pendingSave: pendingSave || null,
+    };
+  }
+}

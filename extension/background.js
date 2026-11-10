@@ -1,0 +1,87 @@
+// Service worker of the extension: wires browser events to the engine.
+// Listeners are registered synchronously at the top level, so Chrome wakes the worker for them.
+
+import { Engine } from './lib/engine.js';
+import { updateMenus, onMenuClicked } from './lib/menus.js';
+
+const engine = new Engine({
+  onChanged: (e) => {
+    updateMenus(e);
+    chrome.runtime.sendMessage({ type: 'changed' }).catch(() => {}); // an open popup refreshes
+  },
+});
+globalThis.engine = engine; // for debugging in the service worker console (and the end-to-end tests)
+const ready = engine.init().catch((e) => console.error('bookmarks: init', e));
+const run = (fn) => ready.then(() => engine.queue(fn));
+
+chrome.tabs.onCreated.addListener((tab) => run(() => engine.onTabChanged(tab.id)));
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.url !== undefined || info.pinned !== undefined) run(() => engine.onTabChanged(tabId));
+  else if (info.title !== undefined || info.favIconUrl !== undefined || info.status === 'complete') ready.then(() => engine.tabUpdated(tabId));
+});
+chrome.tabs.onRemoved.addListener((tabId, info) => run(() => engine.onTabRemoved(tabId, info)));
+chrome.tabs.onMoved.addListener(() => ready.then(() => engine.scheduleOrder()));
+chrome.tabs.onAttached.addListener((tabId) => {
+  run(() => engine.onTabChanged(tabId));
+  ready.then(() => engine.scheduleOrder());
+});
+chrome.tabs.onReplaced.addListener((added, removed) => run(async () => {
+  // Prerendering or discarding replaced the tab: keep its link.
+  const id = engine.links.get(removed);
+  if (id) {
+    engine.links.delete(removed);
+    engine.links.set(added, id);
+    await engine.saveLinks();
+  }
+  await engine.onTabChanged(added);
+}));
+chrome.windows.onRemoved.addListener((windowId) => ready.then(() => engine.onWindowRemoved(windowId)));
+
+chrome.runtime.onStartup.addListener(() => ready); // init() reconciles on a new browser session
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  chrome.alarms.create('sync', { periodInMinutes: 5 });
+  if (reason === 'install') chrome.runtime.openOptionsPage();
+});
+chrome.alarms.onAlarm.addListener(() => ready.then(() => {
+  if (!engine.sync) return;
+  engine.sync.reconnect();
+  engine.queue(() => engine.verify());
+}));
+
+chrome.contextMenus.onClicked.addListener((info, tab) => ready.then(() => onMenuClicked(engine, info, tab)));
+
+// Messages from the popup and the options page: {type, ...} → result or {error}.
+chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+  if (msg.type === 'changed') return false;
+  ready.then(() => handle(msg)).then((result) => respond(result ?? {}), (e) => respond({ error: e.message || String(e) }));
+  return true;
+});
+
+async function handle(msg) {
+  const needSync = () => {
+    if (!engine.sync) throw new Error('Not logged in.');
+  };
+  switch (msg.type) {
+    case 'summary': return engine.summary();
+    case 'login': return engine.login(msg);
+    case 'logout': return engine.logout();
+    case 'settings': return engine.setSettings(msg.settings);
+    case 'syncNow': needSync(); engine.sync.reconnect(); return engine.sync.flush();
+    case 'saveTabs': needSync(); return engine.saveTabs(msg);
+    case 'saveUrl': {
+      needSync();
+      let groupId = msg.groupId;
+      if (!groupId) {
+        groupId = crypto.randomUUID();
+        await engine.sync.enqueue({ op: 'group.put', id: groupId, name: msg.newGroup || 'Saved' });
+      }
+      await chrome.storage.session.remove('pendingSave');
+      return engine.saveUrl({ ...msg, groupId });
+    }
+    case 'cancelPending': return chrome.storage.session.remove('pendingSave');
+    case 'openGroup': needSync(); return engine.openGroup(msg);
+    case 'groupOffline': needSync(); return engine.sync.enqueue({ op: 'group.put', id: msg.id, offline: msg.offline });
+    case 'restore': needSync(); return engine.sync.enqueue({ op: 'tab.restore', id: msg.id });
+    default: throw new Error('unknown message ' + msg.type);
+  }
+}
