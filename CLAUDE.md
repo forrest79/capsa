@@ -23,6 +23,7 @@ and a Chrome MV3 extension (desktop tab mirroring, snapshots). Specification: `S
 - `internal/store` — state in `state.json` (atomic writes) + `snapshots/{itemId}.html`; operations (`ops.go`) with a global revision; changes since a revision; tombstones purged after `retentionDays`; devices (token hashes)
 - `internal/mhtml` — MHTML (from `chrome.pageCapture`) → one self-contained HTML (data: URIs), sanitized with `x/net/html`
 - `internal/fetch` — HTTP client refusing non-public addresses (checked in the dialer, unless `allowPrivateNetworks`); `Page` downloads a page and inlines its CSS/images, then sanitizes it like a capture
+- `internal/feed` — RSS 2.0 / RSS 1.0 / Atom parsing (`encoding/xml`, any charset); `store/feeds.go` adds new entries on refresh (`POST /api/feeds/refresh`), dedupes by guid per feed, remembers the keys of the last fetch so purged entries never come back
 - `internal/capture` — worker fetching server snapshots (`source: "server"`) for items that need one; never replaces an up-to-date extension capture (`store.ErrStale`)
 - `internal/server` — JSON API (`X-Bookmarks` header on modifying requests = CSRF protection), WebSocket `/api/ws` sending `{"rev": N}`, snapshots served with a sandbox CSP, static files
 - `internal/auth` — bcrypt password, login rate limit, device tokens (only SHA-256 hashes stored)

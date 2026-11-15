@@ -81,6 +81,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	handler.MaxSnapshot = cfg.MaxSnapshotMB << 20
 	handler.SecureCookie = !cfg.InsecureCookie
 	handler.Done = ctx
+	handler.Fetch = fetch.NewClient(cfg.AllowPrivateNetworks, 30*time.Second)
 
 	if cfg.ServerSnapshots {
 		client := fetch.NewClient(cfg.AllowPrivateNetworks, capture.Timeout)

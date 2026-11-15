@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyChanges, applyOps, domain, emptyState, groupItems, groups, isSyncableUrl, needsCapture, needsSnapshot, openTabs, recentlyClosed, sharedUrl, tabSections,
+  applyChanges, applyOps, doneEntries, domain, emptyState, feedName, feeds, newEntries, groupItems, groups, isSyncableUrl, needsCapture, needsSnapshot, openTabs, recentlyClosed, sharedUrl, tabSections,
 } from '../../web/static/js/shared/model.js';
 
 const tab = (id, extra = {}) => ({ id, url: `https://${id}.cz/`, title: id, favicon: '', win: '', pos: 0, pinned: false, closed: 0, created: 1, rev: 1, ...extra });
@@ -122,4 +122,35 @@ test('needsCapture: the extension replaces server snapshots', () => {
   assert.ok(needsCapture(r, r.items.plain)); // recapture asked: the server answered first, the desktop still captures
   const d = applyOps(s, [{ op: 'item.delete', id: 'srv' }]);
   assert.ok(!needsCapture(d, d.items.srv));
+});
+
+test('feeds and entries', () => {
+  let s = applyOps(emptyState(), [
+    { op: 'feed.put', id: 'f1', url: 'https://blog.cz/rss', name: ' Blog ' },
+    { op: 'feed.put', id: 'f2', url: 'https://www.news.cz/atom' },
+    { op: 'feed.put', id: 'bad', url: 'ftp://x/' },
+    { op: 'feed.put', id: 'f1', url: 'nope' },
+  ], 10);
+  assert.deepEqual(feeds(s).map((f) => [f.id, f.pos, f.url]), [['f1', 0, 'https://blog.cz/rss'], ['f2', 1, 'https://www.news.cz/atom']]);
+  assert.equal(feedName(s.feeds.f1), 'Blog');
+  assert.equal(feedName(s.feeds.f2), 'news.cz');
+  assert.equal(feedName({ ...s.feeds.f2, title: 'News' }), 'News');
+
+  s = applyChanges(s, { rev: 2, entries: [
+    { id: 'a', feed: 'f1', state: 'new', published: 100, created: 1, updated: 1 },
+    { id: 'b', feed: 'f1', state: 'new', published: 0, created: 200, updated: 1 },
+    { id: 'c', feed: 'f2', state: 'new', published: 50, created: 1, updated: 1 },
+  ] });
+  assert.deepEqual(newEntries(s).map((e) => e.id), ['b', 'a', 'c']);
+  assert.deepEqual(newEntries(s, 'f2').map((e) => e.id), ['c']);
+
+  s = applyOps(s, [{ op: 'entry.state', id: 'a', state: 'added' }, { op: 'entry.state', id: 'c', state: 'dismissed' }, { op: 'entry.state', id: 'b', state: 'read' }], 300);
+  assert.deepEqual(newEntries(s).map((e) => e.id), ['b']);
+  assert.deepEqual(doneEntries(s).map((e) => e.id), ['a', 'c']);
+
+  s = applyOps(s, [{ op: 'feed.put', id: 'f1', name: '' }, { op: 'feed.delete', id: 'f2' }, { op: 'feed.put', id: 'f2', name: 'x' }], 400);
+  assert.equal(s.feeds.f1.name, '');
+  assert.deepEqual(feeds(s).map((f) => f.id), ['f1']);
+  assert.equal(s.feeds.f2.name, '');
+  assert.deepEqual(doneEntries(s).map((e) => e.id), ['a']); // entries of deleted feeds are hidden
 });

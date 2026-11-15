@@ -90,3 +90,13 @@ test('concurrent flushes share one run and pick up new operations', async () => 
   assert.equal(sync.outbox.length, 0);
   assert.deepEqual(Object.keys(sync.state.tabs).sort(), ['a', 'b']);
 });
+
+test('a state stored by an older version gets the newer record kinds', async () => {
+  const storage = memoryStorage();
+  await storage.set('state', { rev: 3, tabs: { a: { id: 'a' } }, windows: {}, groups: {}, items: {} });
+  const sync = await new Sync({ client: fakeServer().client, storage, wsUrl: '' }).load();
+  assert.equal(sync.state.rev, 3);
+  assert.deepEqual(sync.state.feeds, {});
+  assert.deepEqual(sync.state.entries, {});
+  assert.ok(sync.state.tabs.a);
+});

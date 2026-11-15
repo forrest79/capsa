@@ -12,9 +12,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/forrest79/bookmarks/internal/auth"
+	"github.com/forrest79/bookmarks/internal/feed"
+	"github.com/forrest79/bookmarks/internal/fetch"
 	"github.com/forrest79/bookmarks/internal/mhtml"
 	"github.com/forrest79/bookmarks/internal/store"
 )
@@ -38,6 +41,7 @@ type Server struct {
 	Title        string // application name in the page and the manifest
 	MaxSnapshot  int64  // bytes
 	SecureCookie bool
+	Fetch        *http.Client // fetches feeds
 	// Done closes open WebSockets (http.Server.Shutdown does not close hijacked connections).
 	Done    context.Context
 	version string // of the web app files, see appVersion
@@ -48,7 +52,8 @@ type ctxKey struct{}
 
 // New creates the HTTP handler.
 func New(st *store.Store, a *auth.Auth, static fs.FS) *Server {
-	s := &Server{store: st, auth: a, Title: DefaultTitle, MaxSnapshot: 50 << 20, SecureCookie: true, Done: context.Background(), mux: http.NewServeMux()}
+	s := &Server{store: st, auth: a, Title: DefaultTitle, MaxSnapshot: 50 << 20, SecureCookie: true, Done: context.Background(), mux: http.NewServeMux(),
+		Fetch: fetch.NewClient(false, feedTimeout)}
 
 	s.staticRoutes(static)
 	s.mux.HandleFunc("POST /api/login", s.login)
@@ -61,6 +66,7 @@ func New(st *store.Store, a *auth.Auth, static fs.FS) *Server {
 	s.handle("POST /api/ops", s.ops)
 	s.handle("PUT /api/snapshots/{id}", s.saveSnapshot)
 	s.handle("GET /api/snapshots/{id}", s.snapshot)
+	s.handle("POST /api/feeds/refresh", s.refreshFeeds)
 	s.handle("GET /api/devices", s.devices)
 	s.handle("DELETE /api/devices/{id}", s.deleteDevice)
 	return s
@@ -226,6 +232,58 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", SnapshotCSP)
 	io.Copy(w, f)
+}
+
+const (
+	feedTimeout     = 30 * time.Second // one feed
+	feedConcurrency = 4
+)
+
+// refreshFeeds fetches the requested feeds (all when no ids are given), a few at a time, and records the results.
+func (s *Server) refreshFeeds(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	sources := s.store.FeedsToFetch(req.IDs)
+	results := make([]store.FetchResult, len(sources))
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, feedConcurrency)
+	for i, src := range sources {
+		wg.Go(func() {
+			limit <- struct{}{}
+			defer func() { <-limit }()
+			results[i] = s.fetchFeed(r.Context(), src)
+		})
+	}
+	wg.Wait()
+	rev, added, err := s.store.FeedsFetched(results)
+	if s.fail(w, err) {
+		return
+	}
+	errs := map[string]string{}
+	for _, res := range results {
+		if res.Err != nil {
+			errs[res.Feed] = res.Err.Error()
+		}
+	}
+	writeJSON(w, map[string]any{"rev": rev, "added": added, "errors": errs})
+}
+
+func (s *Server) fetchFeed(ctx context.Context, src store.FeedSource) store.FetchResult {
+	res := store.FetchResult{Feed: src.ID, URL: src.URL}
+	f, err := feed.Fetch(ctx, s.Fetch, src.URL)
+	if err != nil {
+		res.Err = err
+		return res
+	}
+	res.Title, res.Site = f.Title, f.Site
+	for _, e := range f.Entries {
+		res.Entries = append(res.Entries, store.FetchedEntry{Key: e.Key, URL: e.URL, Title: e.Title, Summary: e.Summary, Published: e.Published})
+	}
+	return res
 }
 
 func (s *Server) devices(w http.ResponseWriter, r *http.Request) {

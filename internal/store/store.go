@@ -105,6 +105,8 @@ type Changes struct {
 	Windows []Window `json:"windows"`
 	Groups  []Group  `json:"groups"`
 	Items   []Item   `json:"items"`
+	Feeds   []Feed   `json:"feeds"`
+	Entries []Entry  `json:"entries"`
 }
 
 // file is the persisted form (sorted lists keep the file stable).
@@ -115,7 +117,11 @@ type file struct {
 	Windows   []Window `json:"windows"`
 	Groups    []Group  `json:"groups"`
 	Items     []Item   `json:"items"`
+	Feeds     []Feed   `json:"feeds"`
+	Entries   []Entry  `json:"entries"`
 	Devices   []Device `json:"devices"`
+	// FeedKeys are the entry keys of each feed's last fetched document (purged entries still in it are not added again).
+	FeedKeys map[string][]string `json:"feedKeys"`
 }
 
 // Store is the state, safe for concurrent use.
@@ -131,6 +137,9 @@ type Store struct {
 	windows   map[string]*Window
 	groups    map[string]*Group
 	items     map[string]*Item
+	feeds     map[string]*Feed
+	entries   map[string]*Entry
+	feedKeys  map[string][]string
 	devices   map[string]*Device
 
 	subMu sync.Mutex
@@ -145,7 +154,8 @@ func Open(dir string, retention time.Duration) (*Store, error) {
 	s := &Store{
 		dir: dir, retention: retention, now: time.Now,
 		tabs: map[string]*Tab{}, windows: map[string]*Window{}, groups: map[string]*Group{},
-		items: map[string]*Item{}, devices: map[string]*Device{}, subs: map[chan int64]struct{}{},
+		items: map[string]*Item{}, feeds: map[string]*Feed{}, entries: map[string]*Entry{}, feedKeys: map[string][]string{},
+		devices: map[string]*Device{}, subs: map[chan int64]struct{}{},
 	}
 	b, err := os.ReadFile(s.statePath())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -163,6 +173,11 @@ func Open(dir string, retention time.Duration) (*Store, error) {
 	fill(s.windows, f.Windows, func(w Window) string { return w.ID })
 	fill(s.groups, f.Groups, func(g Group) string { return g.ID })
 	fill(s.items, f.Items, func(i Item) string { return i.ID })
+	fill(s.feeds, f.Feeds, func(f Feed) string { return f.ID })
+	fill(s.entries, f.Entries, func(e Entry) string { return e.ID })
+	if f.FeedKeys != nil {
+		s.feedKeys = f.FeedKeys
+	}
 	fill(s.devices, f.Devices, func(d Device) string { return d.ID })
 	return s, nil
 }
@@ -213,6 +228,8 @@ func (s *Store) changesLocked(since int64) Changes {
 		Windows: changed(s.windows, since, func(w *Window) int64 { return w.Rev }),
 		Groups:  changed(s.groups, since, func(g *Group) int64 { return g.Rev }),
 		Items:   changed(s.items, since, func(i *Item) int64 { return i.Rev }),
+		Feeds:   changed(s.feeds, since, func(f *Feed) int64 { return f.Rev }),
+		Entries: changed(s.entries, since, func(e *Entry) int64 { return e.Rev }),
 	}
 }
 
@@ -257,11 +274,14 @@ func (s *Store) notify(rev int64) {
 func (s *Store) saveLocked() error {
 	f := file{
 		Rev: s.rev, PurgedRev: s.purgedRev,
-		Tabs:    sorted(s.tabs, func(t *Tab) string { return t.ID }),
-		Windows: sorted(s.windows, func(w *Window) string { return w.ID }),
-		Groups:  sorted(s.groups, func(g *Group) string { return g.ID }),
-		Items:   sorted(s.items, func(i *Item) string { return i.ID }),
-		Devices: sorted(s.devices, func(d *Device) string { return d.ID }),
+		Tabs:     sorted(s.tabs, func(t *Tab) string { return t.ID }),
+		Windows:  sorted(s.windows, func(w *Window) string { return w.ID }),
+		Groups:   sorted(s.groups, func(g *Group) string { return g.ID }),
+		Items:    sorted(s.items, func(i *Item) string { return i.ID }),
+		Feeds:    sorted(s.feeds, func(f *Feed) string { return f.ID }),
+		Entries:  sorted(s.entries, func(e *Entry) string { return e.ID }),
+		Devices:  sorted(s.devices, func(d *Device) string { return d.ID }),
+		FeedKeys: s.feedKeys,
 	}
 	b, err := json.MarshalIndent(f, "", "\t")
 	if err != nil {
@@ -326,6 +346,19 @@ func (s *Store) purgeLocked() bool {
 			delete(s.items, id)
 			os.Remove(s.snapshotPath(id))
 			drop(it.Rev)
+		}
+	}
+	for id, f := range s.feeds {
+		if f.Deleted != 0 && f.Deleted < limit {
+			delete(s.feeds, id)
+			delete(s.feedKeys, id)
+			drop(f.Rev)
+		}
+	}
+	for id, e := range s.entries {
+		if s.feeds[e.Feed] == nil || e.State != EntryNew && e.Updated < limit && !slices.Contains(s.feedKeys[e.Feed], e.Key) {
+			delete(s.entries, id)
+			drop(e.Rev)
 		}
 	}
 	// Windows whose last tab was purged are forgotten (clients only show windows with tabs).

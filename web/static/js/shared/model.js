@@ -1,19 +1,24 @@
 // The synchronized state and the operations on it, shared by the web app and the extension
 // (the extension has a copy in extension/shared, kept identical by a test).
 //
-// state = {rev, tabs: {id: tab}, windows: {id: window}, groups: {id: group}, items: {id: item}}
+// state = {rev, tabs: {id: tab}, windows: {id: window}, groups: {id: group}, items: {id: item}, feeds: {id: feed}, entries: {id: entry}}
 // The server is authoritative; pending operations (the outbox) are applied on top of its state
 // with the same rules as the server (internal/store/ops.go), so the UI is updated immediately.
 
-export const emptyState = () => ({ rev: 0, tabs: {}, windows: {}, groups: {}, items: {} });
+export const emptyState = () => ({ rev: 0, tabs: {}, windows: {}, groups: {}, items: {}, feeds: {}, entries: {} });
 
-const KINDS = ['tabs', 'windows', 'groups', 'items'];
+const KINDS = ['tabs', 'windows', 'groups', 'items', 'feeds', 'entries'];
+
+// A copy of the state whose record maps can be changed.
+const copy = (state) => {
+  const next = { rev: state.rev };
+  for (const kind of KINDS) next[kind] = { ...state[kind] };
+  return next;
+};
 
 // Merges changes from the server (GET /api/changes) into a state and returns the new state.
 export function applyChanges(state, changes) {
-  const next = changes.reset ? emptyState() : {
-    rev: state.rev, tabs: { ...state.tabs }, windows: { ...state.windows }, groups: { ...state.groups }, items: { ...state.items },
-  };
+  const next = changes.reset ? emptyState() : copy(state);
   for (const kind of KINDS) {
     for (const rec of changes[kind] || []) next[kind][rec.id] = rec;
   }
@@ -36,9 +41,7 @@ const maxPos = (recs) => recs.reduce((m, r) => Math.max(m, r.pos), -1);
 
 // Applies operations to a copy of the state (optimistic local view of pending operations).
 export function applyOps(state, ops, now = Date.now()) {
-  const s = {
-    rev: state.rev, tabs: { ...state.tabs }, windows: { ...state.windows }, groups: { ...state.groups }, items: { ...state.items },
-  };
+  const s = copy(state);
   const tab = (id) => (s.tabs[id] ? (s.tabs[id] = { ...s.tabs[id] }) : null);
   const item = (id) => (s.items[id] ? (s.items[id] = { ...s.items[id] }) : null);
   for (const op of ops) {
@@ -103,6 +106,26 @@ export function applyOps(state, ops, now = Date.now()) {
       }
       case 'item.delete': { const it = item(op.id); if (it && !it.deleted) it.deleted = now; break; }
       case 'item.recapture': { const it = item(op.id); if (it && !it.deleted) it.wantSnapshot = now; break; }
+      case 'feed.put': {
+        let f = s.feeds[op.id];
+        if (f?.deleted) break;
+        if (!f) {
+          if (!isSyncableUrl(op.url)) break;
+          f = { id: op.id, url: '', name: '', title: '', site: '', fetched: 0, error: '', deleted: 0, created: now, pos: maxPos(Object.values(s.feeds)) + 1 };
+        }
+        if (op.url !== undefined && !isSyncableUrl(op.url)) break;
+        f = s.feeds[op.id] = { ...f };
+        if (typeof op.name === 'string') f.name = op.name.trim();
+        set(f, op, ['url', 'pos']);
+        f.updated = now;
+        break;
+      }
+      case 'feed.delete': { const f = s.feeds[op.id]; if (f && !f.deleted) s.feeds[op.id] = { ...f, deleted: now }; break; }
+      case 'entry.state': {
+        const e = s.entries[op.id];
+        if (e && ENTRY_STATES.includes(op.state)) s.entries[op.id] = { ...e, state: op.state, updated: now };
+        break;
+      }
     }
   }
   return s;
@@ -150,6 +173,35 @@ export function needsCapture(state, item) {
   if (needsSnapshot(state, item)) return true;
   return !item.deleted && item.snapshot?.source === 'server' &&
     (Boolean(item.wantSnapshot) || Boolean(state.groups[item.group]?.offline));
+}
+
+export const ENTRY_STATES = ['new', 'added', 'dismissed'];
+
+export function feeds(state) {
+  return Object.values(state.feeds).filter((f) => !f.deleted).sort(byPos);
+}
+
+// The name shown for a feed: set by the user, from the feed document, or the domain.
+export function feedName(feed) {
+  return feed.name || feed.title || domain(feed.url);
+}
+
+const newestFirst = (a, b) => (b.published || b.created) - (a.published || a.created) || b.created - a.created;
+const liveFeed = (state, e) => state.feeds[e.feed] && !state.feeds[e.feed].deleted;
+
+// New entries of live feeds (of one feed when feedId is given), newest first.
+export function newEntries(state, feedId = null) {
+  return Object.values(state.entries)
+    .filter((e) => e.state === 'new' && liveFeed(state, e) && (!feedId || e.feed === feedId))
+    .sort(newestFirst);
+}
+
+// Entries that were added or dismissed, the most recently handled first.
+export function doneEntries(state, limit = 100) {
+  return Object.values(state.entries)
+    .filter((e) => e.state !== 'new' && liveFeed(state, e))
+    .sort((a, b) => b.updated - a.updated)
+    .slice(0, limit);
 }
 
 export function domain(url) {

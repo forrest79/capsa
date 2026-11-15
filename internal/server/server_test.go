@@ -15,6 +15,7 @@ import (
 	"golang.org/x/net/websocket"
 
 	"github.com/forrest79/bookmarks/internal/auth"
+	"github.com/forrest79/bookmarks/internal/fetch"
 	"github.com/forrest79/bookmarks/internal/store"
 )
 
@@ -340,5 +341,48 @@ func TestWebSocket(t *testing.T) {
 	e.cancel()
 	if err := websocket.Message.Receive(app, &data); err == nil {
 		t.Error("socket still open after shutdown")
+	}
+}
+
+func TestRefreshFeeds(t *testing.T) {
+	e := setup(t)
+	feeds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rss" {
+			http.Error(w, "gone", http.StatusGone)
+			return
+		}
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte(`<rss version="2.0"><channel><title>Blog</title><link>/</link>` +
+			`<item><title>One</title><link>/1</link></item><item><title>Two</title><link>/2</link></item></channel></rss>`))
+	}))
+	defer feeds.Close()
+	token := e.login("pwa")
+	e.do("POST", "/api/ops", token, `{"ops":[{"op":"feed.put","id":"ok","url":"`+feeds.URL+`/rss"},{"op":"feed.put","id":"bad","url":"`+feeds.URL+`/x"}]}`)
+
+	// private addresses are refused by default
+	code, out, body := e.do("POST", "/api/feeds/refresh", token, `{"ids":["ok"]}`)
+	if code != 200 || out["added"] != 0.0 || !strings.Contains(body, "address not allowed") {
+		t.Errorf("default client: %d %s", code, body)
+	}
+
+	e.srv.Fetch = fetch.NewClient(true, 5*time.Second)
+	code, out, body = e.do("POST", "/api/feeds/refresh", token, `{}`)
+	if code != 200 || out["added"] != 2.0 || !strings.Contains(body, `"bad":"`) || strings.Contains(body, `"ok":`) {
+		t.Errorf("refresh: %d %s", code, body)
+	}
+	st := e.store.State()
+	if len(st.Entries) != 2 || st.Entries[0].Feed != "ok" {
+		t.Errorf("entries = %+v", st.Entries)
+	}
+	for _, f := range st.Feeds {
+		if f.ID == "ok" && (f.Title != "Blog" || f.Error != "") || f.ID == "bad" && !strings.Contains(f.Error, "410") {
+			t.Errorf("feed = %+v", f)
+		}
+	}
+	if _, out, _ := e.do("POST", "/api/feeds/refresh", token, `{"ids":["ok"]}`); out["added"] != 0.0 {
+		t.Errorf("second refresh = %v", out)
+	}
+	if code, _, _ := e.do("POST", "/api/feeds/refresh", token, `{`); code != 400 {
+		t.Errorf("bad JSON: %d", code)
 	}
 }

@@ -21,6 +21,7 @@ type Op struct {
 	Pos     *float64 `json:"pos"`
 	Offline *bool    `json:"offline"`
 	Group   *string  `json:"group"`
+	State   *string  `json:"state"`
 }
 
 const (
@@ -138,6 +139,28 @@ func (a *applier) apply(op Op) bool {
 		}
 		if it.Deleted == 0 {
 			a.deleteItem(it)
+			a.changed = true
+		}
+		return true
+	case "feed.put":
+		return a.putFeed(op)
+	case "feed.delete":
+		f := a.s.feeds[op.ID]
+		if f == nil {
+			return false
+		}
+		if f.Deleted == 0 {
+			f.Deleted, f.Updated, f.Rev, f.By = a.now, a.now, a.rev, a.by
+			a.changed = true
+		}
+		return true
+	case "entry.state":
+		e := a.s.entries[op.ID]
+		if e == nil || op.State == nil || !validEntryState(*op.State) {
+			return false
+		}
+		if e.State != *op.State {
+			e.State, e.Updated, e.Rev, e.By = *op.State, a.now, a.rev, a.by
 			a.changed = true
 		}
 		return true

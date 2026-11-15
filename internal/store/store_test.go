@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -327,5 +328,116 @@ func TestServerSnapshots(t *testing.T) {
 	}
 	if got := ids(); len(got) != 0 {
 		t.Errorf("wanted after delete = %v", got)
+	}
+}
+
+func TestFeeds(t *testing.T) {
+	dir := t.TempDir()
+	s, clk := open(t, dir)
+	apply(t, s,
+		Op{Op: "feed.put", ID: "f", URL: ptr("https://blog.cz/rss"), Name: ptr(" My blog ")},
+		Op{Op: "feed.put", ID: "f2", URL: ptr("https://other.cz/atom")},
+	)
+	for _, bad := range []Op{
+		{Op: "feed.put", ID: "x", URL: ptr("ftp://x.cz/")},
+		{Op: "feed.put", ID: "x"},
+		{Op: "feed.put", ID: "f", URL: ptr("nope")},
+		{Op: "feed.delete", ID: "missing"},
+		{Op: "entry.state", ID: "missing", State: ptr("added")},
+	} {
+		if _, skipped, _ := s.Apply("d", []Op{bad}); skipped != 1 {
+			t.Errorf("%+v not skipped", bad)
+		}
+	}
+	if f := s.feeds["f"]; f.Name != "My blog" || f.Pos != 0 || s.feeds["f2"].Pos != 1 {
+		t.Errorf("feed = %+v", f)
+	}
+	if got := s.FeedsToFetch(nil); len(got) != 2 || got[0] != (FeedSource{ID: "f", URL: "https://blog.cz/rss"}) {
+		t.Errorf("FeedsToFetch = %v", got)
+	}
+	if got := s.FeedsToFetch([]string{"f2", "missing"}); len(got) != 1 || got[0].ID != "f2" {
+		t.Errorf("FeedsToFetch(f2) = %v", got)
+	}
+
+	ch, cancel := s.Subscribe()
+	defer cancel()
+	entries := []FetchedEntry{
+		{Key: "1", URL: "https://blog.cz/1", Title: "One", Summary: "S", Published: 5},
+		{Key: "2", URL: "https://blog.cz/2", Title: "Two"},
+		{Key: "2", URL: "https://blog.cz/2", Title: "Duplicate"},
+		{Key: "", URL: "https://blog.cz/x"},
+		{Key: "bad", URL: "javascript:x"},
+	}
+	rev, added, err := s.FeedsFetched([]FetchResult{
+		{Feed: "f", URL: "https://blog.cz/rss", Title: "Blog", Site: "https://blog.cz/", Entries: entries},
+		{Feed: "f2", URL: "https://other.cz/atom", Err: errors.New("HTTP 500")},
+		{Feed: "missing", URL: "https://x.cz/"},
+		{Feed: "f", URL: "https://old.cz/rss"}, // the feed's URL changed meanwhile
+	})
+	if err != nil || added != 2 || <-ch != rev {
+		t.Fatalf("FeedsFetched = %d %d %v", rev, added, err)
+	}
+	if f := s.feeds["f"]; f.Title != "Blog" || f.Site != "https://blog.cz/" || f.Fetched == 0 || f.Error != "" || f.Rev != rev || f.By != ServerDevice {
+		t.Errorf("feed = %+v", f)
+	}
+	if f := s.feeds["f2"]; f.Error != "HTTP 500" {
+		t.Errorf("failed feed = %+v", f)
+	}
+	byKey := map[string]*Entry{}
+	for _, e := range s.entries {
+		byKey[e.Key] = e
+	}
+	if e := byKey["1"]; e == nil || e.Title != "One" || e.Summary != "S" || e.Published != 5 || e.State != EntryNew || e.Feed != "f" {
+		t.Errorf("entry 1 = %+v", e)
+	}
+	if c := s.Changes(rev - 1); len(c.Entries) != 2 || len(c.Feeds) != 2 {
+		t.Errorf("changes = %+v", c)
+	}
+
+	// known keys are not added again; new ones are
+	_, added, _ = s.FeedsFetched([]FetchResult{{Feed: "f", URL: "https://blog.cz/rss", Entries: append(entries[:2:2], FetchedEntry{Key: "3", URL: "https://blog.cz/3"})}})
+	if added != 1 || len(s.entries) != 3 {
+		t.Errorf("second fetch: added %d, %d entries", added, len(s.entries))
+	}
+	if rev, added, _ := s.FeedsFetched(nil); added != 0 || rev != s.rev {
+		t.Error("nothing fetched must not change anything")
+	}
+
+	apply(t, s, Op{Op: "entry.state", ID: byKey["1"].ID, State: ptr("added")}, Op{Op: "entry.state", ID: byKey["2"].ID, State: ptr("dismissed")})
+	if _, skipped, _ := s.Apply("d", []Op{{Op: "entry.state", ID: byKey["1"].ID, State: ptr("read")}}); skipped != 1 {
+		t.Error("invalid state accepted")
+	}
+	if byKey["1"].State != EntryAdded || byKey["2"].State != EntryDismissed {
+		t.Errorf("states = %s %s", byKey["1"].State, byKey["2"].State)
+	}
+
+	// persisted, including the keys of the last fetch
+	s2, clk2 := open(t, dir)
+	if len(s2.feeds) != 2 || len(s2.entries) != 3 || !slices.Equal(s2.feedKeys["f"], []string{"1", "2", "3"}) {
+		t.Errorf("reloaded: %d feeds, %d entries, keys %v", len(s2.feeds), len(s2.entries), s2.feedKeys)
+	}
+
+	// purge: done entries no longer in the feed go after the retention; new ones and ones still in the feed stay
+	_, _, _ = s2.FeedsFetched([]FetchResult{{Feed: "f", URL: "https://blog.cz/rss", Entries: entries[1:2]}}) // only key 2 left
+	clk2.t = clk.t.Add(31 * 24 * time.Hour)
+	apply(t, s2, Op{Op: "feed.delete", ID: "f2"})
+	var left []string
+	for _, e := range s2.entries {
+		left = append(left, e.Key)
+	}
+	slices.Sort(left)
+	if !slices.Equal(left, []string{"2", "3"}) {
+		t.Errorf("entries after purge = %v", left)
+	}
+	// a deleted feed is purged with its entries
+	clk2.t = clk2.t.Add(31 * 24 * time.Hour)
+	apply(t, s2, Op{Op: "feed.put", ID: "f3", URL: ptr("https://third.cz/")}, Op{Op: "feed.delete", ID: "f"})
+	clk2.t = clk2.t.Add(31 * 24 * time.Hour)
+	apply(t, s2, Op{Op: "feed.put", ID: "f3", Name: ptr("x")})
+	if len(s2.feeds) != 1 || len(s2.entries) != 0 || s2.feedKeys["f"] != nil {
+		t.Errorf("after deleting: %d feeds, %d entries", len(s2.feeds), len(s2.entries))
+	}
+	if _, skipped, _ := s2.Apply("d", []Op{{Op: "feed.put", ID: "f3"}, {Op: "feed.delete", ID: "f3"}, {Op: "feed.put", ID: "f3", Name: ptr("y")}}); skipped != 1 {
+		t.Errorf("update of a deleted feed: skipped %d", skipped)
 	}
 }

@@ -27,7 +27,7 @@ export class Sync {
   }
 
   async load() {
-    this.state = (await this.storage.get('state')) || emptyState();
+    this.state = { ...emptyState(), ...(await this.storage.get('state')) }; // older states lack newer record kinds
     this.outbox = (await this.storage.get('outbox')) || [];
     return this;
   }
