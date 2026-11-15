@@ -4,7 +4,7 @@ import { device, login, main, unique } from './helpers.js';
 test('installable: manifest with share target and icons', async ({ page, request }) => {
   await page.goto('/');
   const manifest = await (await request.get('/manifest.webmanifest')).json();
-  expect(manifest.name).toBe('Test Bookmarks');
+  expect(manifest.name).toBe('Test Capsa');
   expect(manifest.display).toBe('standalone');
   expect(manifest.share_target.action).toBe('/share');
   for (const icon of manifest.icons) expect((await request.get(icon.src)).ok(), icon.src).toBe(true);

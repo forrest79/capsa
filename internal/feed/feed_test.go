@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/forrest79/bookmarks/internal/fetch"
+	"github.com/forrest79/capsa/internal/fetch"
 )
 
 var base, _ = url.Parse("https://blog.example.com/feed/rss.xml")

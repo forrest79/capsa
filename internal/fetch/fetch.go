@@ -23,7 +23,7 @@ var ErrForbiddenAddress = errors.New("address not allowed")
 var ErrTooLarge = errors.New("too large")
 
 // UserAgent is sent with every request (generic, nothing identifies the user).
-const UserAgent = "Mozilla/5.0 (compatible; Bookmarks; +https://github.com/forrest79/bookmarks)"
+const UserAgent = "Mozilla/5.0 (compatible; Capsa; +https://github.com/forrest79/capsa)"
 
 const maxRedirects = 10
 

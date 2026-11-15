@@ -3,7 +3,7 @@
 
 import { groupItems, groups } from './shared/model.js';
 
-export const SNAPSHOT_CACHE = 'bookmarks-snapshots';
+export const SNAPSHOT_CACHE = 'capsa-snapshots';
 export const snapshotUrl = (id) => `/api/snapshots/${id}`;
 
 // Downloads missing or outdated snapshots of offline groups and removes the ones no longer needed.

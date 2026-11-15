@@ -1,4 +1,4 @@
-// Share target: a page shared from another app (Chrome → Share → Bookmarks) is added to the tabs or saved to a group.
+// Share target: a page shared from another app (Chrome → Share → Capsa) is added to the tabs or saved to a group.
 
 import { h, toast } from '../dom.js';
 import { domain, sharedUrl, uuid } from '../shared/model.js';

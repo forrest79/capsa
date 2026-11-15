@@ -1,7 +1,7 @@
-// Command bookmarks synchronizes browser tabs and saved groups of pages between devices.
+// Command capsa synchronizes browser tabs and saved groups of pages between devices.
 //
-//	bookmarks [-config config.json]   start the server
-//	bookmarks hash-password           read a password from stdin and print its hash
+//	capsa [-config config.json]   start the server
+//	capsa hash-password           read a password from stdin and print its hash
 package main
 
 import (
@@ -20,21 +20,21 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/forrest79/bookmarks/internal/archive"
-	"github.com/forrest79/bookmarks/internal/auth"
-	"github.com/forrest79/bookmarks/internal/capture"
-	"github.com/forrest79/bookmarks/internal/config"
-	"github.com/forrest79/bookmarks/internal/fetch"
-	"github.com/forrest79/bookmarks/internal/server"
-	"github.com/forrest79/bookmarks/internal/store"
-	"github.com/forrest79/bookmarks/web"
+	"github.com/forrest79/capsa/internal/archive"
+	"github.com/forrest79/capsa/internal/auth"
+	"github.com/forrest79/capsa/internal/capture"
+	"github.com/forrest79/capsa/internal/config"
+	"github.com/forrest79/capsa/internal/fetch"
+	"github.com/forrest79/capsa/internal/server"
+	"github.com/forrest79/capsa/internal/store"
+	"github.com/forrest79/capsa/web"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdin, os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "bookmarks:", err)
+		fmt.Fprintln(os.Stderr, "capsa:", err)
 		os.Exit(1)
 	}
 }
@@ -43,7 +43,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 	if len(args) > 0 && args[0] == "hash-password" {
 		return hashPassword(stdin, stdout)
 	}
-	flags := flag.NewFlagSet("bookmarks", flag.ContinueOnError)
+	flags := flag.NewFlagSet("capsa", flag.ContinueOnError)
 	configPath := flags.String("config", "config.json", "path to the configuration file")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -62,7 +62,7 @@ func hashPassword(stdin io.Reader, stdout io.Writer) error {
 	}
 	password := strings.TrimRight(line, "\r\n")
 	if password == "" {
-		return errors.New("empty password (usage: read -rs P && echo \"$P\" | bookmarks hash-password)")
+		return errors.New("empty password (usage: read -rs P && echo \"$P\" | capsa hash-password)")
 	}
 	hash, err := auth.HashPassword(password)
 	if err != nil {
@@ -117,7 +117,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		srv.Shutdown(shutdown)
 	}()
 
-	log.Printf("bookmarks: data in %s, listening on http://%s", cfg.DataDir, ln.Addr())
+	log.Printf("capsa: data in %s, listening on http://%s", cfg.DataDir, ln.Addr())
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

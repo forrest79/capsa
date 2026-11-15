@@ -2,8 +2,8 @@
 // snapshot cache (filled by js/offline.js). State is kept by the app in IndexedDB; other API requests
 // always go to the network.
 
-const SHELL_CACHE = 'bookmarks-shell-v1';
-const SNAPSHOT_CACHE = 'bookmarks-snapshots';
+const SHELL_CACHE = 'capsa-shell-v1';
+const SNAPSHOT_CACHE = 'capsa-snapshots';
 const NETWORK_TIMEOUT = 3000;
 
 // Every static file (checked by a Go test).

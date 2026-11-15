@@ -1,4 +1,4 @@
-module github.com/forrest79/bookmarks
+module github.com/forrest79/capsa
 
 go 1.26.1
 

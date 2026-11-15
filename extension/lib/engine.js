@@ -47,7 +47,7 @@ export class Engine {
 
   // Runs fn after everything queued before it; errors are logged, never break the queue.
   queue(fn) {
-    const run = this.chain.then(fn).catch((e) => console.error('bookmarks:', e));
+    const run = this.chain.then(fn).catch((e) => console.error('capsa:', e));
     this.chain = run;
     return run;
   }
@@ -378,7 +378,7 @@ export class Engine {
           const want = item.wantSnapshot || 0;
           const prev = attempts[item.id]?.want === want ? attempts[item.id].count : 0;
           attempts[item.id] = { want, count: prev + 1, error: String(e?.message || e) };
-          console.warn('bookmarks: capture failed', item.url, e);
+          console.warn('capsa: capture failed', item.url, e);
         }
         await local.set({ attempts });
         await this.sync.flush();
@@ -459,7 +459,7 @@ export class Engine {
     try {
       res = await fetch(server + '/api/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Bookmarks': '1' },
+        headers: { 'Content-Type': 'application/json', 'X-Capsa': '1' },
         body: JSON.stringify({ username, password, device: { name, kind: 'extension' } }),
       });
     } catch {
@@ -534,7 +534,7 @@ export class Engine {
         if (t.discarded || normalizeUrl(t.url) !== normalizeUrl(tab.url)) continue; // the queue loads it later
         await this.captureItem({ id, url: t.url }, t.id);
       } catch (e) {
-        console.warn('bookmarks: capture failed', tab.url, e);
+        console.warn('capsa: capture failed', tab.url, e);
       }
     }
     await this.sync.flush();

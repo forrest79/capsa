@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/forrest79/bookmarks/internal/store"
+	"github.com/forrest79/capsa/internal/store"
 )
 
 func ptr[T any](v T) *T { return &v }

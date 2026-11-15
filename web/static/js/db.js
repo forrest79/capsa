@@ -1,6 +1,6 @@
 // Key/value storage in IndexedDB (the synchronized state and the outbox).
 
-export async function openStorage(name = 'bookmarks') {
+export async function openStorage(name = 'capsa') {
   const db = await new Promise((resolve, reject) => {
     const req = indexedDB.open(name, 1);
     req.onupgradeneeded = () => req.result.createObjectStore('kv');

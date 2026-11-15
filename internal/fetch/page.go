@@ -14,7 +14,7 @@ import (
 	"golang.org/x/net/html/atom"
 	"golang.org/x/net/html/charset"
 
-	"github.com/forrest79/bookmarks/internal/mhtml"
+	"github.com/forrest79/capsa/internal/mhtml"
 )
 
 const (

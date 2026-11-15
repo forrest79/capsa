@@ -1,9 +1,9 @@
 {
-	"title": "Bookmarks",
+	"title": "Capsa",
 	"listen": "127.0.0.1:8080",
-	"dataDir": "/var/lib/bookmarks",
+	"dataDir": "/var/lib/capsa",
 	"username": "jakub",
-	"passwordHash": "output of: bookmarks hash-password",
+	"passwordHash": "output of: capsa hash-password",
 	"maxSnapshotMB": 50,
 	"retentionDays": 30
 }

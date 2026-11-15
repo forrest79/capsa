@@ -183,7 +183,7 @@ export class Sync {
 export function createClient(base, token = null) {
   return {
     async request(method, path, body, { raw = false } = {}) {
-      const headers = { 'X-Bookmarks': '1' };
+      const headers = { 'X-Capsa': '1' };
       if (token) headers.Authorization = `Bearer ${token}`;
       let payload;
       if (body instanceof Blob) {

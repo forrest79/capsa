@@ -15,20 +15,20 @@ import (
 	"sync"
 	"time"
 
-	"github.com/forrest79/bookmarks/internal/archive"
-	"github.com/forrest79/bookmarks/internal/auth"
-	"github.com/forrest79/bookmarks/internal/feed"
-	"github.com/forrest79/bookmarks/internal/fetch"
-	"github.com/forrest79/bookmarks/internal/mhtml"
-	"github.com/forrest79/bookmarks/internal/store"
+	"github.com/forrest79/capsa/internal/archive"
+	"github.com/forrest79/capsa/internal/auth"
+	"github.com/forrest79/capsa/internal/feed"
+	"github.com/forrest79/capsa/internal/fetch"
+	"github.com/forrest79/capsa/internal/mhtml"
+	"github.com/forrest79/capsa/internal/store"
 )
 
 // CSRFHeader must be sent with every modifying API request. Browsers cannot add custom
 // headers to cross-site requests without CORS, which this server never allows.
-const CSRFHeader = "X-Bookmarks"
+const CSRFHeader = "X-Capsa"
 
 // CookieName is the session cookie of the web app; it carries the device token.
-const CookieName = "bookmarks_session"
+const CookieName = "capsa_session"
 
 // Chrome limits cookie lifetime to 400 days; the cookie is renewed by /api/status.
 const cookieMaxAge = 400 * 24 * 60 * 60

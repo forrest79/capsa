@@ -12,7 +12,7 @@ import (
 )
 
 // DefaultTitle is the application name used when none is configured.
-const DefaultTitle = "Bookmarks"
+const DefaultTitle = "Capsa"
 
 func init() {
 	mime.AddExtensionType(".webmanifest", "application/manifest+json")

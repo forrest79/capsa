@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { device, login, main, unique } from './helpers.js';
 
-test.skip(!process.env.BOOKMARKS_TEST_POSTGRES, 'BOOKMARKS_TEST_POSTGRES is not set');
+test.skip(!process.env.CAPSA_TEST_POSTGRES, 'CAPSA_TEST_POSTGRES is not set');
 
 test('history: closed tabs and deleted pages are found and can be sent to tabs again', async ({ page }) => {
   const desk = await device();

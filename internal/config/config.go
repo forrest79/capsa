@@ -34,7 +34,7 @@ func Load(path string) (Config, error) {
 		return Config{}, err
 	}
 	cfg := Config{
-		Title:         "Bookmarks",
+		Title:         "Capsa",
 		Listen:        "127.0.0.1:8080",
 		MaxSnapshotMB: 50,
 		RetentionDays: 30,
@@ -57,7 +57,7 @@ func (c Config) validate() error {
 	case c.DataDir == "":
 		return errors.New("config: dataDir is required")
 	case c.Username == "" || c.PasswordHash == "":
-		return errors.New("config: username and passwordHash are required (create the hash with `bookmarks hash-password`)")
+		return errors.New("config: username and passwordHash are required (create the hash with `capsa hash-password`)")
 	case c.MaxSnapshotMB < 1 || c.RetentionDays < 1:
 		return errors.New("config: maxSnapshotMB and retentionDays must be positive")
 	}

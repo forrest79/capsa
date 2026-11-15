@@ -8,7 +8,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/forrest79/bookmarks/internal/store"
+	"github.com/forrest79/capsa/internal/store"
 )
 
 // MaxAttempts is how many times a page is tried for one recapture request.

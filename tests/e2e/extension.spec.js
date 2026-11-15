@@ -21,7 +21,7 @@ async function launch(dir) {
 const test = base.extend({
   // eslint-disable-next-line no-empty-pattern
   dir: async ({}, use) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmarks-ext-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capsa-ext-'));
     await use(dir);
     fs.rmSync(dir, { recursive: true, force: true });
   },

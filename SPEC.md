@@ -1,4 +1,4 @@
-# Bookmarks — specification
+# Capsa — specification
 
 Keep the open tabs of desktop Chrome synchronized with a phone, save tabs into groups, read chosen groups offline on the phone, and pick new links from RSS feeds.
 
@@ -6,7 +6,7 @@ Single user, self-hosted, same stack and conventions as GoNotes.
 
 ## 1. Constraints that shape the design
 
-- **Chrome on Android has no extensions** and no web page or app can read or control its tabs. The phone side is therefore an **installable PWA that holds the synced tab list**: tapping a tab opens it in Chrome; pages get into the list via Android *Share → Bookmarks*. The PWA cannot see what you do inside Chrome afterwards.
+- **Chrome on Android has no extensions** and no web page or app can read or control its tabs. The phone side is therefore an **installable PWA that holds the synced tab list**: tapping a tab opens it in Chrome; pages get into the list via Android *Share → Capsa*. The PWA cannot see what you do inside Chrome afterwards.
 - **Desktop Chrome** runs a **Manifest V3 extension** that mirrors the browser's tabs to the server and applies changes coming from the server (opens and closes tabs).
 - The **server** is the single source of truth.
 
@@ -14,11 +14,11 @@ Single user, self-hosted, same stack and conventions as GoNotes.
 
 | component | technology | role |
 |---|---|---|
-| server `bookmarks` | single Go binary (stdlib + `golang.org/x/crypto`, `golang.org/x/net`, optionally `github.com/lib/pq`), JSON state file, snapshot files | API, realtime notifications, MHTML → HTML conversion, server-side page snapshots, RSS fetching, optional PostgreSQL history archive, serves the PWA |
+| server `capsa` | single Go binary (stdlib + `golang.org/x/crypto`, `golang.org/x/net`, optionally `github.com/lib/pq`), JSON state file, snapshot files | API, realtime notifications, MHTML → HTML conversion, server-side page snapshots, RSS fetching, optional PostgreSQL history archive, serves the PWA |
 | PWA | plain JS ES modules, no framework, embedded in the binary | phone UI (works on desktop too), offline |
 | extension | MV3, plain JS ES modules, no bundler | desktop tab mirroring, saving to groups, page snapshots |
 
-Deployment exactly like GoNotes: systemd service, nginx with HTTPS in front (required for PWA and service worker), config in `/etc/bookmarks/config.json`, data in `/var/lib/bookmarks`.
+Deployment exactly like GoNotes: systemd service, nginx with HTTPS in front (required for PWA and service worker), config in `/etc/capsa/config.json`, data in `/var/lib/capsa`.
 
 ## 3. Concepts
 
@@ -52,7 +52,7 @@ Device  { id, name, kind: "extension"|"pwa", tokenHash, created, lastSeen }
 
 ## 5. API
 
-Authentication: `Authorization: Bearer <token>`, or the `bookmarks_session` HttpOnly cookie that carries the same token (the PWA uses the cookie, so iframes and the WebSocket are authenticated automatically). Every modifying request must carry the `X-Bookmarks` header (CSRF protection: browsers cannot add it to cross-site requests without CORS, which the server never allows).
+Authentication: `Authorization: Bearer <token>`, or the `capsa_session` HttpOnly cookie that carries the same token (the PWA uses the cookie, so iframes and the WebSocket are authenticated automatically). Every modifying request must carry the `X-Capsa` header (CSRF protection: browsers cannot add it to cross-site requests without CORS, which the server never allows).
 
 | method & path | |
 |---|---|
@@ -206,8 +206,8 @@ Two sections, switched in the top bar: **Bookmarks** (bottom navigation: Tabs, G
 
 ## 9. Security
 
-- Single user, bcrypt password hash (`bookmarks hash-password`), random 256-bit device tokens; only SHA-256 hashes are stored.
-- Cookie `HttpOnly; Secure; SameSite=Lax`, renewed by `/api/status` (Chrome caps cookies at 400 days); `insecureCookie` for development only. Modifying API calls must carry the `X-Bookmarks` header (CSRF protection). The WebSocket accepts the cookie only from the same origin; the extension authenticates with its token as the first message.
+- Single user, bcrypt password hash (`capsa hash-password`), random 256-bit device tokens; only SHA-256 hashes are stored.
+- Cookie `HttpOnly; Secure; SameSite=Lax`, renewed by `/api/status` (Chrome caps cookies at 400 days); `insecureCookie` for development only. Modifying API calls must carry the `X-Capsa` header (CSRF protection). The WebSocket accepts the cookie only from the same origin; the extension authenticates with its token as the first message.
 - Snapshots are untrusted HTML: served with a sandbox CSP and shown in a sandboxed iframe, so they never run with the app's origin.
 - Login rate limit: 5 failures per minute per IP.
 
@@ -215,11 +215,11 @@ Two sections, switched in the top bar: **Bookmarks** (bottom navigation: Tabs, G
 
 ```json
 {
-  "title": "Bookmarks",
+  "title": "Capsa",
   "listen": "127.0.0.1:8080",
-  "dataDir": "/var/lib/bookmarks",
+  "dataDir": "/var/lib/capsa",
   "username": "jakub",
-  "passwordHash": "output of: bookmarks hash-password",
+  "passwordHash": "output of: capsa hash-password",
   "maxSnapshotMB": 50,
   "retentionDays": 30,
   "serverSnapshots": true,
@@ -235,9 +235,9 @@ Two sections, switched in the top bar: **Bookmarks** (bottom navigation: Tabs, G
 
 ## 11. Testing
 
-- Go: unit tests (state and operations, changes and reset, MHTML conversion, page fetching and inlining against `httptest` servers, the address filter, feed parsing, journal, auth) and HTTP integration tests. PostgreSQL tests run when `BOOKMARKS_TEST_POSTGRES` holds a connection string, otherwise they are skipped.
+- Go: unit tests (state and operations, changes and reset, MHTML conversion, page fetching and inlining against `httptest` servers, the address filter, feed parsing, journal, auth) and HTTP integration tests. PostgreSQL tests run when `CAPSA_TEST_POSTGRES` holds a connection string, otherwise they are skipped.
 - JS: `node --test` for the pure modules (reconciliation and matching, outbox, URL extraction from shared text, op application, feed and entry helpers, OPML parsing).
-- Playwright e2e: the PWA (login, tabs, groups, offline reader, share target, offline edits). The extension is loaded into Chromium together with the PWA: a tab opened in the browser appears in the PWA; closing it in the PWA closes it in the browser; save to an offline group → snapshot → readable offline; a server snapshot is replaced by the extension's. RSS: add a feed (served by the test server), refresh, add an entry to tabs and to a group, dismiss with undo, OPML import. History: search and send to tabs (with `BOOKMARKS_TEST_POSTGRES`).
+- Playwright e2e: the PWA (login, tabs, groups, offline reader, share target, offline edits). The extension is loaded into Chromium together with the PWA: a tab opened in the browser appears in the PWA; closing it in the PWA closes it in the browser; save to an offline group → snapshot → readable offline; a server snapshot is replaced by the extension's. RSS: add a feed (served by the test server), refresh, add an entry to tabs and to a group, dismiss with undo, OPML import. History: search and send to tabs (with `CAPSA_TEST_POSTGRES`).
 
 ## 12. Out of scope (v1)
 

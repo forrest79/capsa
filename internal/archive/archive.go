@@ -17,7 +17,7 @@ import (
 
 	_ "github.com/lib/pq" // PostgreSQL driver
 
-	"github.com/forrest79/bookmarks/internal/store"
+	"github.com/forrest79/capsa/internal/store"
 )
 
 // RetryInterval is how often the archiver tries again when PostgreSQL is not reachable.

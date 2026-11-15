@@ -91,7 +91,7 @@ func TestServe(t *testing.T) {
 
 	post := func(path, token, body string) map[string]any {
 		req, _ := http.NewRequest("POST", base+path, strings.NewReader(body))
-		req.Header.Set("X-Bookmarks", "1")
+		req.Header.Set("X-Capsa", "1")
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}

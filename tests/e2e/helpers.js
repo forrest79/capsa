@@ -32,10 +32,10 @@ export async function controlled(page) {
 
 // Another device talking to the API directly (like the extension).
 export async function device(name = 'Test desktop') {
-  const anon = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { 'X-Bookmarks': '1' } });
+  const anon = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { 'X-Capsa': '1' } });
   const res = await anon.post('/api/login', { data: { username: 'test', password: 'secret', device: { name, kind: 'extension' } } });
   const { token, device: info } = await res.json();
-  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { 'X-Bookmarks': '1', Authorization: `Bearer ${token}` } });
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { 'X-Capsa': '1', Authorization: `Bearer ${token}` } });
   return {
     token,
     info,
@@ -62,7 +62,7 @@ export function mhtml(body) {
     `<html><head><title>Saved</title></head><body>${body}</body></html>\r\n--b--\r\n`;
 }
 
-// A web server with test pages (reachable by the Bookmarks server: the test config allows private networks).
+// A web server with test pages (reachable by the Capsa server: the test config allows private networks).
 // /page/{name}: an HTML page with a stylesheet; /feed/{name}.xml: an RSS feed with the given items.
 export async function pages() {
   const feeds = new Map(); // name → [{title, link}]

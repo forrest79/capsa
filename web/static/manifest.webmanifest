@@ -1,6 +1,6 @@
 {
-  "name": "Bookmarks",
-  "short_name": "Bookmarks",
+  "name": "Capsa",
+  "short_name": "Capsa",
   "description": "Tabs synchronized between desktop and phone, saved groups, offline reading",
   "start_url": "/#/tabs",
   "scope": "/",

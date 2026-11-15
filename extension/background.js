@@ -11,7 +11,7 @@ const engine = new Engine({
   },
 });
 globalThis.engine = engine; // for debugging in the service worker console (and the end-to-end tests)
-const ready = engine.init().catch((e) => console.error('bookmarks: init', e));
+const ready = engine.init().catch((e) => console.error('capsa: init', e));
 const run = (fn) => ready.then(() => engine.queue(fn));
 
 chrome.tabs.onCreated.addListener((tab) => run(() => engine.onTabChanged(tab.id)));

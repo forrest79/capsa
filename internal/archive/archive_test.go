@@ -7,17 +7,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/forrest79/bookmarks/internal/store"
+	"github.com/forrest79/capsa/internal/store"
 )
 
 func ptr[T any](v T) *T { return &v }
 
-// open connects to the test database (BOOKMARKS_TEST_POSTGRES) with an empty table, or skips the test.
+// open connects to the test database (CAPSA_TEST_POSTGRES) with an empty table, or skips the test.
 func open(t *testing.T) *Archive {
 	t.Helper()
-	dsn := os.Getenv("BOOKMARKS_TEST_POSTGRES")
+	dsn := os.Getenv("CAPSA_TEST_POSTGRES")
 	if dsn == "" {
-		t.Skip("BOOKMARKS_TEST_POSTGRES is not set")
+		t.Skip("CAPSA_TEST_POSTGRES is not set")
 	}
 	a, err := Open(dsn)
 	if err != nil {

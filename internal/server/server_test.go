@@ -15,10 +15,10 @@ import (
 
 	"golang.org/x/net/websocket"
 
-	"github.com/forrest79/bookmarks/internal/archive"
-	"github.com/forrest79/bookmarks/internal/auth"
-	"github.com/forrest79/bookmarks/internal/fetch"
-	"github.com/forrest79/bookmarks/internal/store"
+	"github.com/forrest79/capsa/internal/archive"
+	"github.com/forrest79/capsa/internal/auth"
+	"github.com/forrest79/capsa/internal/fetch"
+	"github.com/forrest79/capsa/internal/store"
 )
 
 type env struct {
@@ -90,7 +90,7 @@ func TestStatic(t *testing.T) {
 		res, _ := http.Get(e.url + path)
 		b, _ := io.ReadAll(res.Body)
 		res.Body.Close()
-		if !strings.Contains(string(b), "<title>Bookmarks</title>"+e.srv.version) || !strings.Contains(res.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		if !strings.Contains(string(b), "<title>Capsa</title>"+e.srv.version) || !strings.Contains(res.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 			t.Errorf("%s: %s %v", path, b, res.Header)
 		}
 	}
@@ -98,7 +98,7 @@ func TestStatic(t *testing.T) {
 	var m map[string]any
 	json.NewDecoder(res.Body).Decode(&m)
 	res.Body.Close()
-	if m["name"] != "Bookmarks" || m["display"] != "standalone" || res.Header.Get("Content-Type") != "application/manifest+json" {
+	if m["name"] != "Capsa" || m["display"] != "standalone" || res.Header.Get("Content-Type") != "application/manifest+json" {
 		t.Errorf("manifest = %v", m)
 	}
 	res, _ = http.Get(e.url + "/css/app.css")

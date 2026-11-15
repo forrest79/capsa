@@ -16,7 +16,7 @@ import (
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/charset"
 
-	"github.com/forrest79/bookmarks/internal/fetch"
+	"github.com/forrest79/capsa/internal/fetch"
 )
 
 // MaxSize limits a feed document.

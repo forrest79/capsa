@@ -19,7 +19,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Title != "Bookmarks" || cfg.Listen != "127.0.0.1:8080" || cfg.MaxSnapshotMB != 50 || cfg.RetentionDays != 30 || cfg.InsecureCookie ||
+	if cfg.Title != "Capsa" || cfg.Listen != "127.0.0.1:8080" || cfg.MaxSnapshotMB != 50 || cfg.RetentionDays != 30 || cfg.InsecureCookie ||
 		!cfg.ServerSnapshots || cfg.AllowPrivateNetworks {
 		t.Errorf("cfg = %+v", cfg)
 	}
