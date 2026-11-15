@@ -6,6 +6,7 @@ Your desktop Chrome tabs, synchronized with your phone, and back again.
 - **Recently closed:** closed tabs are kept for 30 days and can be restored from any device.
 - **Groups:** save tabs into named groups (from the extension popup, the right-click menu, or the phone), optionally closing them. Open a whole group as tabs again.
 - **Offline reading:** mark a group *Available offline*. The server saves a copy of every page at once (no desktop needed). The desktop extension then replaces it with the page as rendered in the browser (logged-in content too). The phone stores the snapshots, so they can be read without a connection.
+- **RSS reader:** add RSS/Atom feeds (or import an OPML file) in the *RSS* part of the app. *Refresh* fetches them on the server; add new links to your tabs or to a group one by one, or dismiss them.
 - **Single user, self-hosted:** one Go binary, data in a JSON file and snapshot files.
 
 Chrome on Android has no extensions, and no app can see its tabs. The phone side is therefore an installable web app that holds the synchronized list. It cannot see what you do inside mobile Chrome afterwards (following a link to another page), so share a page to add it. See [SPEC.md](SPEC.md) for the whole design.

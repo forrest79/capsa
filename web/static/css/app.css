@@ -96,6 +96,16 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid 
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
+.areas { flex: 1; display: flex; gap: 0.25rem; }
+.areas a {
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+.areas a.active { background: var(--accent-soft); color: var(--accent); }
 .brand { font-size: 1.1rem; margin: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status { font-size: 0.8rem; color: var(--muted); display: flex; align-items: center; gap: 0.35rem; }
 .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
@@ -287,3 +297,34 @@ dialog .choices button { text-align: left; }
 
 input[type="checkbox"] { accent-color: var(--accent); }
 .switch .sub { white-space: normal; }
+
+.chips { display: flex; gap: 0.4rem; overflow-x: auto; padding-bottom: 0.5rem; margin-bottom: 0.25rem; scrollbar-width: none; }
+.chip {
+  flex: none;
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--fg);
+  text-decoration: none;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.chip .count { color: var(--muted); font-size: 0.8rem; }
+.chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+.row.entry { align-items: flex-start; padding-top: 0.5rem; padding-bottom: 0.5rem; }
+.row.entry .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+.row .actions { display: flex; flex: none; }
+.sub.error { color: var(--danger); white-space: normal; }

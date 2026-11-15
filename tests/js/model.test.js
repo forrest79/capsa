@@ -154,3 +154,21 @@ test('feeds and entries', () => {
   assert.equal(s.feeds.f2.name, '');
   assert.deepEqual(doneEntries(s).map((e) => e.id), ['a']); // entries of deleted feeds are hidden
 });
+
+test('opmlFeeds', async () => {
+  const { opmlFeeds } = await import('../../web/static/js/opml.js');
+  const feeds = opmlFeeds(`<?xml version="1.0"?><opml><body>
+    <outline text="News">
+      <outline type="rss" text="A &amp; B &#x10D;" xmlUrl="https://a.cz/rss?x=1&amp;y=2"/>
+      <outline type='rss' title='Titled' text='ignored' xmlurl='http://b.cz/feed'></outline>
+      <outline text="dup" xmlUrl="https://a.cz/rss?x=1&amp;y=2"/>
+      <outline text="bad" xmlUrl="javascript:alert(1)"/>
+      <outline text="no url"/>
+      <outline xmlUrl="https://c.cz/&#99;" />
+    </outline></body></opml>`);
+  assert.deepEqual(feeds, [
+    { url: 'https://a.cz/rss?x=1&y=2', name: 'A & B č' },
+    { url: 'http://b.cz/feed', name: 'Titled' },
+    { url: 'https://c.cz/c', name: '' },
+  ]);
+});

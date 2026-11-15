@@ -10,6 +10,8 @@ import { groupView } from './views/group.js';
 import { readerView } from './views/reader.js';
 import { settingsView } from './views/settings.js';
 import { shareView } from './views/share.js';
+import { rssView } from './views/rss.js';
+import { feedsView } from './views/feeds.js';
 
 const main = document.getElementById('main');
 const client = createClient('');
@@ -25,6 +27,7 @@ const ctx = {
 };
 
 let current = null; // {view, key}
+let area = 'bookmarks'; // 'bookmarks' or 'rss': the bottom navigation shown (Settings keeps the current one)
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
@@ -49,6 +52,8 @@ async function boot() {
 async function start() {
   document.getElementById('login').hidden = true;
   document.getElementById('nav').hidden = false;
+  document.getElementById('areas').hidden = false;
+  document.querySelector('.brand').hidden = true;
   ctx.offline = await new OfflineSnapshots(() => render()).load();
   const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws`;
   ctx.sync = await new Sync({
@@ -78,7 +83,7 @@ function showStatus({ online, pending, error }) {
   el.title = error || '';
 }
 
-// Route: /share?… or #/tabs, #/groups, #/group/{id}, #/read/{itemId}, #/settings.
+// Route: /share?… or #/tabs, #/groups, #/group/{id}, #/read/{itemId}, #/rss, #/rss/{feedId}, #/feeds, #/settings.
 function route() {
   if (location.pathname === '/share') return { view: shareView, key: 'share' };
   const [, section = 'tabs', id = ''] = location.hash.split('/');
@@ -86,6 +91,8 @@ function route() {
     case 'groups': return { view: groupsView, key: 'groups' };
     case 'group': return { view: groupView, key: 'group/' + id, id };
     case 'read': return { view: readerView, key: 'read/' + id, id };
+    case 'rss': return { view: rssView, key: 'rss', id };
+    case 'feeds': return { view: feedsView, key: 'feeds' };
     case 'settings': return { view: settingsView, key: 'settings' };
     default: return { view: tabsView, key: 'tabs' };
   }
@@ -96,7 +103,16 @@ function render() {
   if (!ctx.sync) return;
   const r = route();
   const section = { group: 'groups', read: 'groups', share: 'tabs' }[r.key.split('/')[0]] || r.key;
-  for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('active', a.dataset.section === section);
+  if (section !== 'settings') area = section === 'rss' || section === 'feeds' ? 'rss' : 'bookmarks';
+  for (const a of document.querySelectorAll('#nav a')) {
+    a.classList.toggle('active', a.dataset.section === section);
+    a.hidden = Boolean(a.dataset.area) && a.dataset.area !== area;
+  }
+  for (const a of document.querySelectorAll('#areas a')) {
+    a.classList.toggle('active', a.dataset.area === area);
+    if (a.dataset.area === area) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
   if (current?.key !== r.key) {
     current?.view.unmount?.();
     current = r;
@@ -110,6 +126,7 @@ function render() {
 
 function showLogin() {
   document.getElementById('nav').hidden = true;
+  document.getElementById('areas').hidden = true;
   main.replaceChildren();
   const section = document.getElementById('login');
   const form = document.getElementById('login-form');
