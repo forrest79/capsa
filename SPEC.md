@@ -1,6 +1,6 @@
 # Bookmarks — specification
 
-Keep the open tabs of desktop Chrome synchronized with a phone, save tabs into groups, and read chosen groups offline on the phone.
+Keep the open tabs of desktop Chrome synchronized with a phone, save tabs into groups, read chosen groups offline on the phone, and pick new links from RSS feeds.
 
 Single user, self-hosted, same stack and conventions as GoNotes.
 
@@ -14,7 +14,7 @@ Single user, self-hosted, same stack and conventions as GoNotes.
 
 | component | technology | role |
 |---|---|---|
-| server `bookmarks` | single Go binary (stdlib + `golang.org/x/crypto`, `golang.org/x/net/websocket`), JSON state file, snapshot files | API, realtime notifications, MHTML → HTML conversion, serves the PWA |
+| server `bookmarks` | single Go binary (stdlib + `golang.org/x/crypto`, `golang.org/x/net`, optionally `github.com/lib/pq`), JSON state file, snapshot files | API, realtime notifications, MHTML → HTML conversion, server-side page snapshots, RSS fetching, optional PostgreSQL history archive, serves the PWA |
 | PWA | plain JS ES modules, no framework, embedded in the binary | phone UI (works on desktop too), offline |
 | extension | MV3, plain JS ES modules, no bundler | desktop tab mirroring, saving to groups, page snapshots |
 
@@ -25,7 +25,9 @@ Deployment exactly like GoNotes: systemd service, nginx with HTTPS in front (req
 - **Tabs**: the one shared list of open tabs ("the session"). Every tab belongs to a **window** (a desktop browser window), or to no window when it was added on the phone and no desktop has opened it yet.
 - **Recently closed**: closed tabs are kept 30 days and can be restored from any device. This is the safety net for full mirroring.
 - **Groups**: named, ordered, saved lists of pages (**items**), independent of the open tabs. Saving tabs to a group can optionally close them.
-- **Offline group**: a group whose items all have a **snapshot**, a self-contained HTML copy of the page, captured by the desktop extension. The PWA downloads the snapshots of offline groups to the phone.
+- **Offline group**: a group whose items all have a **snapshot**, a self-contained HTML copy of the page. The server fetches a first copy itself right away; the desktop extension captures the rendered page (logged-in content too) and that copy replaces the server's. The PWA downloads the snapshots of offline groups to the phone.
+- **Feeds** (RSS/Atom): sources added in the PWA. *Refresh* fetches them on the server; new links become **entries**, which you add to tabs or to a group one by one, or dismiss.
+- **History** (optional, PostgreSQL): every version of every tab, group, item, feed and entry is archived forever, also after the tombstones are purged from the live state. The PWA can search it.
 - **Device**: each login (extension or PWA) is a device with its own token; devices can be listed and revoked.
 
 ## 4. Data model (server)
@@ -36,13 +38,16 @@ All ids are client-generated UUIDs (works offline, makes operations idempotent).
 Tab     { id, url, title, favicon, win, pos, pinned:false, closed: null|timestamp, created, updated, rev, by }
 Window  { id, name, pos, rev }                    // name optional ("Work"), defaults to "Window N"
 Group   { id, name, pos, offline:bool, deleted: null|timestamp, created, updated, rev, by }
-Item    { id, group, url, title, favicon, pos, snapshot: null|{size, captured}, wantSnapshot: null|timestamp,
-          deleted: null|timestamp, created, updated, rev, by }
+Item    { id, group, url, title, favicon, pos, snapshot: null|{size, captured, source: "extension"|"server"},
+          wantSnapshot: null|timestamp, deleted: null|timestamp, created, updated, rev, by }
+Feed    { id, url, name, title, site, pos, fetched: timestamp, error, deleted: null|timestamp, created, updated, rev, by }
+Entry   { id, feed, guid, url, title, summary, published, state: "new"|"added"|"dismissed", created, updated, rev, by }
 Device  { id, name, kind: "extension"|"pwa", tokenHash, created, lastSeen }
 ```
 
 - `pos` is a float; lists are sorted by `pos`, then `created`.
-- Tombstones (`closed`, `deleted`) are purged after 30 days. The server remembers `purgedRev`; a client asking for changes older than that gets a full reset.
+- `Feed.name` is set by the user (empty = use `title` from the feed document); `site` is the feed's web page. Entries are created by the server only; `summary` is plain text, at most 500 characters.
+- Tombstones (`closed`, `deleted`) are purged after 30 days, and so are the entries of purged feeds and non-new entries older than that which are no longer in their feed's last fetched document (so they never come back as new). The server remembers `purgedRev`; a client asking for changes older than that gets a full reset.
 - Storage: `state.json` (atomic write: temp file + fsync + rename, after every accepted batch) and `snapshots/<itemId>.html`.
 
 ## 5. API
@@ -53,13 +58,15 @@ Authentication: `Authorization: Bearer <token>`, or the `bookmarks_session` Http
 |---|---|
 | `POST /api/login` `{username, password, device:{name, kind}}` | → `{token, device}`; for `kind: "pwa"` also sets the cookie. Login attempts are rate limited. |
 | `POST /api/logout` | revokes the current device |
-| `GET /api/state` | → `{rev, tabs, windows, groups, items}` (including tombstones) |
+| `GET /api/state` | → `{rev, tabs, windows, groups, items, feeds, entries}` (including tombstones) |
 | `GET /api/changes?since=<rev>` | → records with `rev > since`, plus `rev`; `{reset: true, …full state}` if `since < purgedRev` |
 | `POST /api/ops` `{ops:[…]}` | applies operations in order, → `{rev, skipped}`; invalid operations are skipped (a client never gets stuck retrying them) |
 | `GET /api/ws` | WebSocket; the server sends `{"rev": N}` on connect and after every change; the client pulls `/api/changes`. The client may authenticate with a first message `{"token": "…"}`; it pings every 20 s (keeps the MV3 service worker alive) |
 | `PUT /api/snapshots/{itemId}` | body: MHTML from `chrome.pageCapture`; converted to one HTML file, stored, `item.snapshot` set |
 | `GET /api/snapshots/{itemId}` | the snapshot, served with `Content-Security-Policy: sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:; frame-src data:; frame-ancestors 'self'` (no scripts, opaque origin, no network) |
-| `GET /api/status` | app version, revision, current device (renews the cookie) |
+| `POST /api/feeds/refresh` `{ids?:[…]}` | fetches the given feeds (default: all), adds new entries, → `{rev, added, errors}`; a failed feed keeps its error in `feed.error` |
+| `GET /api/history?q=&kind=&before=` | (PostgreSQL only) the latest archived version of matching records, newest change first, 100 per page; `kind` = `tab` / `item` / `group` / `feed` / `entry`, `q` searches title and URL, `before` = the `rev` of the last result for the next page. 404 when no archive is configured |
+| `GET /api/status` | app version, revision, current device, `history: bool` (renews the cookie) |
 | `GET /api/devices`, `DELETE /api/devices/{id}` | device management |
 
 ### Operations
@@ -75,7 +82,10 @@ Authentication: `Authorization: Bearer <token>`, or the `bookmarks_session` Http
 | `group.delete {id}` | deletes the group and its items |
 | `item.put {id, group, url, title, favicon, pos}` | create or update (also moves between groups) |
 | `item.delete {id}` | |
-| `item.recapture {id}` | `wantSnapshot = now`; a desktop captures it again |
+| `item.recapture {id}` | `wantSnapshot = now`; the server and a desktop capture it again |
+| `feed.put {id, url, name, pos}` | create or update a feed |
+| `feed.delete {id}` | deletes the feed (its entries are hidden and purged with it) |
+| `entry.state {id, state}` | `new` / `added` / `dismissed` |
 
 Fields that are not present in a `put` stay unchanged. Within a batch, operations are applied in order and the batch is saved as one revision step per record.
 
@@ -138,12 +148,38 @@ Context menu on pages and links: *Save to group ▸ (groups…, New group…)*; 
 ### Snapshots (capture)
 
 - `chrome.pageCapture.saveAsMHTML(tab)` → `PUT /api/snapshots/{itemId}`. MHTML captures the rendered page with its CSS, images and fonts, including logged-in content.
-- Items that need a snapshot (in an offline group without a snapshot, or with `wantSnapshot` newer than the snapshot) go to a **capture queue**. If the page is open in a loaded tab, it's captured from there. Otherwise it's opened in a minimized *capture window* (one page at a time, 3 s after load, 60 s timeout), captured and closed.
+- Items that need a snapshot (in an offline group without a snapshot, or with `wantSnapshot` newer than the snapshot), and items in an offline group whose snapshot came from the server, go to a **capture queue**. If the page is open in a loaded tab, it's captured from there. Otherwise it's opened in a minimized *capture window* (one page at a time, 3 s after load, 60 s timeout), captured and closed.
 - A failed capture is retried at most 3 times. The error shows on the item.
 
 ## 7. Server: MHTML → HTML
 
 Parse the MIME multipart (`mime/multipart`, quoted-printable and base64 parts). Take the main HTML part. Replace references to other parts (`cid:` and `Content-Location` URLs, in HTML and CSS, recursively for frames) with `data:` URIs. Remove `<script>`, `on*` attributes and `<meta http-equiv=refresh>`. Add `<base target="_blank">` so links open in the browser. Size limit `maxSnapshotMB` (default 50).
+
+## 7a. Server-side snapshots
+
+When an item needs a snapshot (in an offline group without one, or `wantSnapshot` newer than it), the server fetches the page right away, so a copy exists even when no desktop is running:
+
+- `GET` the URL (generic user agent, 30 s timeout, redirects followed, `text/html` only); the charset is converted to UTF-8.
+- Stylesheets (`<link rel=stylesheet>`, `@import`, recursively), images (`src`, the first `srcset` candidate, lazy-loading `data-src`), `url(…)` in CSS and `style` attributes, and video posters are fetched and inlined as `data:` URIs. Frames are dropped. The result is sanitized exactly like an MHTML capture. The whole snapshot is limited by `maxSnapshotMB`.
+- Saved with `source: "server"`. A server snapshot never replaces an extension snapshot that is up to date (captured after `wantSnapshot`), nor one taken while the item's URL changed.
+- One page at a time; a failed page is tried at most twice per `wantSnapshot` (logged).
+- The server never connects to loopback, private, link-local or otherwise non-public addresses (checked for every connection, so redirects and DNS cannot get around it) unless `allowPrivateNetworks` is set. The same rule applies to feeds.
+
+Limits: pages behind a login and pages rendered by JavaScript come out incomplete; the extension's capture replaces them.
+
+## 7b. Feeds
+
+- RSS 2.0, RSS 1.0 (RDF) and Atom, parsed with `encoding/xml` (any charset). Relative links are resolved against the feed URL; entries without an `http(s)` link are skipped. The entry key is `guid` / Atom `id`, or the link.
+- Refresh fetches at most 4 feeds at once. New keys become `new` entries; known ones are left alone (titles are not updated). The feed's `title`, `site`, `fetched` and `error` are updated.
+- Fetching is only done on request (*Refresh* in the PWA, and right after a feed is added).
+
+## 7c. History archive (optional PostgreSQL)
+
+With `postgres` set in the config:
+
+- Every committed revision (operations, snapshots, refresh) appends its changed records to `journal.jsonl` in the data directory (fsynced, before `state.json` is replaced). The first start with the archive enabled writes the whole current state to the journal.
+- A background archiver copies the journal into PostgreSQL and then removes the copied lines; it retries every minute, so the app keeps working when PostgreSQL is down.
+- One table: `versions (kind, id, rev, at, by, data jsonb, primary key (kind, id, rev))` (created on start). Records are kept forever; purging only affects `state.json`. Snapshot files are not archived.
 
 ## 8. PWA (phone)
 
@@ -151,9 +187,14 @@ Installable (manifest, service worker, HTTPS), light/dark theme following the sy
 
 ### Screens
 
+Two sections, switched in the top bar: **Bookmarks** (bottom navigation: Tabs, Groups, History when the archive is configured, Settings) and **RSS** (bottom navigation: New, Feeds, Settings).
+
 - **Tabs**: sections per desktop window ("Window 1 · 23 tabs", or its name) plus *From phone*. Each row shows the favicon, title and domain. Tapping opens the URL in Chrome. The × button or a swipe closes the tab, with an *Undo* snackbar; ⋮ offers open, save to group, copy link. A filter field searches title and URL. **Select mode** (the *Select* button) lets you close the tabs or save them to a group. **+** adds a URL. *Recently closed* sits at the bottom (restore).
 - **Groups**: list with item count and offline state (✓ all downloaded / n of m / capturing). The group view shows its items: tapping opens online, 📄 opens the snapshot. Item actions: move to tabs (it appears on the desktop), remove, capture again. Group actions: rename, delete, *Available offline* toggle, *Open all as tabs* (sends all items to the session).
 - **Reader**: the snapshot in a sandboxed iframe (`sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"`) with a top bar (back, title, open original). `allow-same-origin` is needed only so the service worker can answer the request offline (Chrome bypasses service workers for opaque-origin frames); scripts never run (no `allow-scripts`) and the response's CSP `sandbox` makes the document's origin opaque.
+- **History**: search field and kind filter (tabs, pages in groups, groups, feeds, entries); each result shows its title, URL, kind, state (open / closed / deleted, or the group) and the time of its last change. Tapping opens the URL; ⋮ offers *Send to tabs*, *Save to group*, copy link. Online only; more results load at the bottom.
+- **RSS · New**: new entries of all feeds, newest first, filterable by feed (feed chips with counts). Each row: title, feed name, date, summary (two lines). Tapping opens the link. Buttons: **+ Tabs** (adds a tab, entry → `added`), **Save to group ▸** (entry → `added`), **✕** (dismiss, with *Undo*). Toolbar: **Refresh** (online only, shows the number of new entries and errors), **Dismiss all** (the shown entries, with *Undo*). *Done* at the bottom lists the last 100 added or dismissed entries (can be set back to new).
+- **RSS · Feeds**: list (name, site, number of new entries, last fetch, error), **Add feed** (URL, optional name; refreshed at once), rename, delete, **Import OPML** (a file; feeds whose URL is already present are skipped).
 - **Settings**: devices (revoke), storage used on the phone, logout.
 - **Share target** (`share_target` in the manifest): sharing a page from Chrome opens a small sheet: *Add to tabs* (default) or *Save to group ▸*. The URL is taken from `url`, or extracted from `text` (Android Chrome often puts it there).
 
@@ -181,15 +222,22 @@ Installable (manifest, service worker, HTTPS), light/dark theme following the sy
   "passwordHash": "output of: bookmarks hash-password",
   "maxSnapshotMB": 50,
   "retentionDays": 30,
+  "serverSnapshots": true,
+  "allowPrivateNetworks": false,
+  "postgres": "",
   "insecureCookie": false
 }
 ```
 
+- `serverSnapshots`: fetch snapshots on the server (7a).
+- `allowPrivateNetworks`: let the server fetch pages and feeds from loopback and private addresses.
+- `postgres`: connection string of the history archive (`postgres://user:pass@host/db?sslmode=disable`); empty = no archive.
+
 ## 11. Testing
 
-- Go: unit tests (state and operations, changes and reset, MHTML conversion, auth) and HTTP integration tests.
-- JS: `node --test` for the pure modules (reconciliation and matching, outbox, URL extraction from shared text, op application).
-- Playwright e2e: the PWA (login, tabs, groups, offline reader, share target, offline edits). The extension is loaded into Chromium together with the PWA: a tab opened in the browser appears in the PWA; closing it in the PWA closes it in the browser; save to an offline group → snapshot → readable offline.
+- Go: unit tests (state and operations, changes and reset, MHTML conversion, page fetching and inlining against `httptest` servers, the address filter, feed parsing, journal, auth) and HTTP integration tests. PostgreSQL tests run when `BOOKMARKS_TEST_POSTGRES` holds a connection string, otherwise they are skipped.
+- JS: `node --test` for the pure modules (reconciliation and matching, outbox, URL extraction from shared text, op application, feed and entry helpers, OPML parsing).
+- Playwright e2e: the PWA (login, tabs, groups, offline reader, share target, offline edits). The extension is loaded into Chromium together with the PWA: a tab opened in the browser appears in the PWA; closing it in the PWA closes it in the browser; save to an offline group → snapshot → readable offline; a server snapshot is replaced by the extension's. RSS: add a feed (served by the test server), refresh, add an entry to tabs and to a group, dismiss with undo, OPML import. History: search and send to tabs (with `BOOKMARKS_TEST_POSTGRES`).
 
 ## 12. Out of scope (v1)
 
@@ -214,3 +262,10 @@ All implemented:
 9. Extension: popup, context menu, save to group
 10. Extension: capture queue + snapshots
 11. Deployment files and README
+
+Next:
+
+12. Server-side snapshots (fetching with the address filter, inlining, `source`, the extension replacing server snapshots)
+13. Feeds on the server (records, operations, parsing, refresh API)
+14. RSS in the PWA (sections, New, Feeds, OPML import)
+15. History archive (journal, PostgreSQL archiver, history API and screen)
