@@ -7,6 +7,7 @@ Your desktop Chrome tabs, synchronized with your phone, and back again.
 - **Groups:** save tabs into named groups (from the extension popup, the right-click menu, or the phone), optionally closing them. Open a whole group as tabs again.
 - **Offline reading:** mark a group *Available offline*. The server saves a copy of every page at once (no desktop needed). The desktop extension then replaces it with the page as rendered in the browser (logged-in content too). The phone stores the snapshots, so they can be read without a connection.
 - **RSS reader:** add RSS/Atom feeds (or import an OPML file) in the *RSS* part of the app. *Refresh* fetches them on the server; add new links to your tabs or to a group one by one, or dismiss them.
+- **History (optional):** with PostgreSQL configured, every version of every tab, page, group, feed and entry is kept forever, also after closed and deleted things are cleaned up. The app's *History* screen searches it.
 - **Single user, self-hosted:** one Go binary, data in a JSON file and snapshot files.
 
 Chrome on Android has no extensions, and no app can see its tabs. The phone side is therefore an installable web app that holds the synchronized list. It cannot see what you do inside mobile Chrome afterwards (following a link to another page), so share a page to add it. See [SPEC.md](SPEC.md) for the whole design.
@@ -71,7 +72,17 @@ To build for another server, cross-compile, e.g. `GOOS=linux GOARCH=arm64 go bui
 
 **Update:** build, then `sudo install -m 755 bin/bookmarks /usr/local/bin/bookmarks && sudo systemctl restart bookmarks`. Open apps offer a reload to the new version.
 
-**Backup:** `/var/lib/bookmarks` (`state.json` and `snapshots/`).
+**Backup:** `/var/lib/bookmarks` (`state.json`, `journal.jsonl` and `snapshots/`), and the PostgreSQL database when the history is on.
+
+### History archive (optional)
+
+```sh
+sudo apt install postgresql
+sudo -u postgres createuser --pwprompt bookmarks
+sudo -u postgres createdb --owner bookmarks bookmarks
+```
+
+Set `"postgres": "postgres://bookmarks:PASSWORD@localhost/bookmarks?sslmode=disable"` in the config and restart. The table is created on start, and the whole current state is archived first. Changes are written to `journal.jsonl` and copied to PostgreSQL, so nothing is lost while the database is down (it is retried every minute).
 
 ### Desktop: the extension
 
@@ -101,6 +112,7 @@ Open the server's address in Chrome on Android, log in, and choose *Add to Home 
 | `retentionDays` | `30` | how long closed tabs and deleted groups/pages are kept |
 | `serverSnapshots` | `true` | the server fetches a copy of pages in offline groups itself (pages behind a login or built by JavaScript come out incomplete until the extension captures them) |
 | `allowPrivateNetworks` | `false` | let the server fetch pages from `localhost` and private addresses (your LAN); otherwise only public addresses are reached |
+| `postgres` | `""` | connection string of the history archive, e.g. `postgres://bookmarks:secret@localhost/bookmarks?sslmode=disable`; empty = no history |
 | `insecureCookie` | `false` | allow the session cookie over plain HTTP (development only) |
 
 Devices (each extension and each installed app) are listed in the app's *Settings*, where they can be revoked.
@@ -114,5 +126,7 @@ npm install && npx playwright install --with-deps chromium
 make test    # go vet, Go unit + integration tests, JS unit tests (node --test)
 make e2e     # Playwright end-to-end tests: the web app, and the extension loaded into Chromium
 ```
+
+The history archive tests (Go and e2e) need a PostgreSQL database, e.g. `BOOKMARKS_TEST_POSTGRES=postgres://bookmarks_test:bookmarks_test@localhost/bookmarks_test?sslmode=disable make test e2e`; without it they are skipped. The test database is emptied.
 
 The extension uses copies of the web app's shared modules (`web/static/js/shared/` → `extension/shared/`, `make shared`). A test fails when they differ.

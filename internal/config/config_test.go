@@ -27,12 +27,13 @@ func TestDefaults(t *testing.T) {
 
 func TestFull(t *testing.T) {
 	cfg, err := load(t, `{"title": "Tabs", "listen": ":9000", "dataDir": "/d", "username": "u", "passwordHash": "h",
-		"maxSnapshotMB": 5, "retentionDays": 7, "insecureCookie": true, "serverSnapshots": false, "allowPrivateNetworks": true}`)
+		"maxSnapshotMB": 5, "retentionDays": 7, "insecureCookie": true, "serverSnapshots": false, "allowPrivateNetworks": true,
+		"postgres": "postgres://u@h/db"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Title != "Tabs" || cfg.Listen != ":9000" || cfg.MaxSnapshotMB != 5 || cfg.RetentionDays != 7 || !cfg.InsecureCookie ||
-		cfg.ServerSnapshots || !cfg.AllowPrivateNetworks {
+		cfg.ServerSnapshots || !cfg.AllowPrivateNetworks || cfg.Postgres != "postgres://u@h/db" {
 		t.Errorf("cfg = %+v", cfg)
 	}
 }

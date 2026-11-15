@@ -120,6 +120,8 @@ type file struct {
 	Feeds     []Feed   `json:"feeds"`
 	Entries   []Entry  `json:"entries"`
 	Devices   []Device `json:"devices"`
+	// JournalStarted: the journal holds the whole state from the moment it was enabled (see EnableJournal).
+	JournalStarted bool `json:"journalStarted"`
 	// FeedKeys are the entry keys of each feed's last fetched document (purged entries still in it are not added again).
 	FeedKeys map[string][]string `json:"feedKeys"`
 }
@@ -141,6 +143,9 @@ type Store struct {
 	entries   map[string]*Entry
 	feedKeys  map[string][]string
 	devices   map[string]*Device
+
+	journal        bool // write the journal (history archive configured)
+	journalStarted bool
 
 	subMu sync.Mutex
 	subs  map[chan int64]struct{}
@@ -168,7 +173,7 @@ func Open(dir string, retention time.Duration) (*Store, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, fmt.Errorf("%s: %w", s.statePath(), err)
 	}
-	s.rev, s.purgedRev = f.Rev, f.PurgedRev
+	s.rev, s.purgedRev, s.journalStarted = f.Rev, f.PurgedRev, f.JournalStarted
 	fill(s.tabs, f.Tabs, func(t Tab) string { return t.ID })
 	fill(s.windows, f.Windows, func(w Window) string { return w.ID })
 	fill(s.groups, f.Groups, func(g Group) string { return g.ID })
@@ -282,6 +287,8 @@ func (s *Store) saveLocked() error {
 		Entries:  sorted(s.entries, func(e *Entry) string { return e.ID }),
 		Devices:  sorted(s.devices, func(d *Device) string { return d.ID }),
 		FeedKeys: s.feedKeys,
+		// Without the journal, changes are not recorded: enabling it again must start with the whole state.
+		JournalStarted: s.journal && s.journalStarted,
 	}
 	b, err := json.MarshalIndent(f, "", "\t")
 	if err != nil {

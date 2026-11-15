@@ -52,6 +52,9 @@ func (s *Store) Apply(device string, ops []Op) (rev int64, skipped int, err erro
 	}
 	if a.changed {
 		s.rev = a.rev
+		if err := s.journalLocked(s.rev); err != nil {
+			return 0, 0, err
+		}
 	}
 	if err := s.saveLocked(); err != nil {
 		return 0, 0, err

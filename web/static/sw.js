@@ -25,6 +25,7 @@ const SHELL = [
   '/js/views/group.js',
   '/js/views/feeds.js',
   '/js/views/groups.js',
+  '/js/views/history.js',
   '/js/views/pick.js',
   '/js/views/reader.js',
   '/js/views/rss.js',

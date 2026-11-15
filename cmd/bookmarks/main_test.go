@@ -42,6 +42,13 @@ func TestRunErrors(t *testing.T) {
 	if err := run(context.Background(), []string{"-config", cfgPath}, nil, io.Discard); err == nil {
 		t.Error("invalid listen address must fail")
 	}
+	// the data directory cannot hold the journal
+	dir := t.TempDir()
+	os.Mkdir(filepath.Join(dir, "journal.jsonl"), 0o700)
+	os.WriteFile(cfgPath, []byte(`{"listen":"127.0.0.1:0","dataDir":"`+dir+`","username":"u","passwordHash":"h","postgres":"postgres://x@127.0.0.1:1/x"}`), 0o600)
+	if err := run(context.Background(), []string{"-config", cfgPath}, nil, io.Discard); err == nil {
+		t.Error("unwritable journal must fail")
+	}
 }
 
 // TestServe starts the whole application, logs in and applies an operation.

@@ -65,7 +65,7 @@ Authentication: `Authorization: Bearer <token>`, or the `bookmarks_session` Http
 | `PUT /api/snapshots/{itemId}` | body: MHTML from `chrome.pageCapture`; converted to one HTML file, stored, `item.snapshot` set |
 | `GET /api/snapshots/{itemId}` | the snapshot, served with `Content-Security-Policy: sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:; frame-src data:; frame-ancestors 'self'` (no scripts, opaque origin, no network) |
 | `POST /api/feeds/refresh` `{ids?:[…]}` | fetches the given feeds (default: all), adds new entries, → `{rev, added, errors}`; a failed feed keeps its error in `feed.error` |
-| `GET /api/history?q=&kind=&before=` | (PostgreSQL only) the latest archived version of matching records, newest change first, 100 per page; `kind` = `tab` / `item` / `group` / `feed` / `entry`, `q` searches title and URL, `before` = the `rev` of the last result for the next page. 404 when no archive is configured |
+| `GET /api/history?q=&kind=&cursor=` | (PostgreSQL only) → `{versions: [{kind, id, rev, at, record}], next}`: the latest archived version of matching records, newest change first, 100 per page; `kind` = `tab` / `window` / `item` / `group` / `feed` / `entry` (default all but windows), `q` searches title, name and URL, `cursor` = `next` of the previous page. 404 when no archive is configured |
 | `GET /api/status` | app version, revision, current device, `history: bool` (renews the cookie) |
 | `GET /api/devices`, `DELETE /api/devices/{id}` | device management |
 
@@ -179,7 +179,7 @@ With `postgres` set in the config:
 
 - Every committed revision (operations, snapshots, refresh) appends its changed records to `journal.jsonl` in the data directory (fsynced, before `state.json` is replaced). The first start with the archive enabled writes the whole current state to the journal.
 - A background archiver copies the journal into PostgreSQL and then removes the copied lines; it retries every minute, so the app keeps working when PostgreSQL is down.
-- One table: `versions (kind, id, rev, at, by, data jsonb, primary key (kind, id, rev))` (created on start). Records are kept forever; purging only affects `state.json`. Snapshot files are not archived.
+- One table: `versions (kind, id, rev, at, by, data jsonb, primary key (kind, id, rev))`, created on first use (the server starts even when PostgreSQL is down). Records are kept forever; purging only affects `state.json`. Snapshot files are not archived.
 
 ## 8. PWA (phone)
 
@@ -265,7 +265,4 @@ All implemented:
 12. Server-side snapshots (fetching with the address filter, inlining, `source`, the extension replacing server snapshots)
 13. Feeds on the server (records, operations, parsing, refresh API)
 14. RSS in the PWA (sections, New, Feeds, OPML import)
-
-Next:
-
 15. History archive (journal, PostgreSQL archiver, history API and screen)

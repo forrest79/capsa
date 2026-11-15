@@ -441,3 +441,77 @@ func TestFeeds(t *testing.T) {
 		t.Errorf("update of a deleted feed: skipped %d", skipped)
 	}
 }
+
+func TestJournal(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := open(t, dir)
+	apply(t, s, Op{Op: "tab.put", ID: "before", URL: ptr("https://before.cz/")})
+	if e, n, err := s.ReadJournal(); len(e) != 0 || n != 0 || err != nil {
+		t.Fatalf("disabled journal = %v %d %v", e, n, err)
+	}
+	if err := s.EnableJournal(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EnableJournal(); err != nil { // no second dump
+		t.Fatal(err)
+	}
+	apply(t, s, Op{Op: "group.put", ID: "g", Name: ptr("G")}, Op{Op: "item.put", ID: "i", Group: ptr("g"), URL: ptr("https://i.cz/")})
+	s.SaveSnapshot("d", "i", []byte("x"))
+	s.Apply("d", []Op{{Op: "feed.put", ID: "f", URL: ptr("https://f.cz/")}})
+	s.FeedsFetched([]FetchResult{{Feed: "f", URL: "https://f.cz/", Entries: []FetchedEntry{{Key: "k", URL: "https://f.cz/1"}}}})
+	s.Apply("d", []Op{{Op: "tab.close", ID: "missing"}}) // nothing changed: no line
+
+	entries, n, err := s.ReadJournal()
+	if err != nil || len(entries) != 5 || n != 5 {
+		t.Fatalf("journal: %d entries, %d lines, %v", len(entries), n, err)
+	}
+	if e := entries[0]; !e.Reset || len(e.Tabs) != 1 || e.Tabs[0].ID != "before" || e.At == 0 {
+		t.Errorf("first entry (the whole state) = %+v", e)
+	}
+	if e := entries[1]; e.Rev != 2 || len(e.Groups) != 1 || len(e.Items) != 1 || len(e.Tabs) != 0 {
+		t.Errorf("ops entry = %+v", e)
+	}
+	if e := entries[2]; len(e.Items) != 1 || e.Items[0].Snapshot == nil {
+		t.Errorf("snapshot entry = %+v", e)
+	}
+	if e := entries[4]; len(e.Entries) != 1 || len(e.Feeds) != 1 {
+		t.Errorf("feed entry = %+v", e)
+	}
+
+	// trimmed after archiving; a line cut by a crash is skipped
+	if err := s.TrimJournal(3); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := os.OpenFile(filepath.Join(dir, "journal.jsonl"), os.O_WRONLY|os.O_APPEND, 0)
+	f.WriteString(`{"rev":99,"tabs":[`)
+	f.Close()
+	s2, _ := open(t, dir) // a restart: the journal stays enabled, no new dump
+	if err := s2.EnableJournal(); err != nil {
+		t.Fatal(err)
+	}
+	apply(t, s2, Op{Op: "tab.close", ID: "before"})
+	entries, n, _ = s2.ReadJournal()
+	if len(entries) != 3 || n != 4 || entries[2].Tabs[0].Closed == 0 {
+		t.Fatalf("after trim and crash: %d entries, %d lines", len(entries), n)
+	}
+	if err := s2.TrimJournal(n); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "journal.jsonl")); !os.IsNotExist(err) {
+		t.Errorf("empty journal not removed: %v", err)
+	}
+	if err := s2.TrimJournal(1); err == nil {
+		t.Error("trimming a missing journal must fail")
+	}
+
+	// disabled for a while: enabling again starts with the whole state
+	s3, _ := open(t, dir)
+	apply(t, s3, Op{Op: "tab.restore", ID: "before"})
+	s4, _ := open(t, dir)
+	if err := s4.EnableJournal(); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _, _ := s4.ReadJournal(); len(entries) != 1 || !entries[0].Reset || len(entries[0].Tabs) != 1 {
+		t.Errorf("after re-enabling = %+v", entries)
+	}
+}

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -14,6 +15,7 @@ import (
 
 	"golang.org/x/net/websocket"
 
+	"github.com/forrest79/bookmarks/internal/archive"
 	"github.com/forrest79/bookmarks/internal/auth"
 	"github.com/forrest79/bookmarks/internal/fetch"
 	"github.com/forrest79/bookmarks/internal/store"
@@ -384,5 +386,47 @@ func TestRefreshFeeds(t *testing.T) {
 	}
 	if code, _, _ := e.do("POST", "/api/feeds/refresh", token, `{`); code != 400 {
 		t.Errorf("bad JSON: %d", code)
+	}
+}
+
+type fakeHistory struct {
+	q   archive.Query
+	err error
+}
+
+func (f *fakeHistory) History(ctx context.Context, q archive.Query) ([]archive.Version, string, error) {
+	f.q = q
+	if f.err != nil {
+		return nil, "", f.err
+	}
+	return []archive.Version{{Kind: "tab", ID: "t", Rev: 3, At: 5, Record: json.RawMessage(`{"id":"t"}`)}}, "3/tab/t", nil
+}
+
+func TestHistory(t *testing.T) {
+	e := setup(t)
+	token := e.login("pwa")
+	if code, _, _ := e.do("GET", "/api/history", token, ""); code != 404 {
+		t.Errorf("without an archive: %d", code)
+	}
+	if _, out, _ := e.do("GET", "/api/status", token, ""); out["history"] != false {
+		t.Errorf("status = %v", out)
+	}
+	h := &fakeHistory{}
+	e.srv.History = h
+	if _, out, _ := e.do("GET", "/api/status", token, ""); out["history"] != true {
+		t.Errorf("status = %v", out)
+	}
+	code, _, body := e.do("GET", "/api/history?q=abc&kind=tab&cursor=9/tab/x", token, "")
+	if code != 200 || body != `{"next":"3/tab/t","versions":[{"kind":"tab","id":"t","rev":3,"at":5,"record":{"id":"t"}}]}`+"\n" ||
+		h.q != (archive.Query{Text: "abc", Kind: "tab", Cursor: "9/tab/x"}) {
+		t.Errorf("history: %d %s %+v", code, body, h.q)
+	}
+	h.err = archive.ErrBadQuery
+	if code, _, _ := e.do("GET", "/api/history?kind=x", token, ""); code != 400 {
+		t.Errorf("bad query: %d", code)
+	}
+	h.err = errors.New("database down")
+	if code, _, _ := e.do("GET", "/api/history", token, ""); code != 500 {
+		t.Errorf("failure: %d", code)
 	}
 }

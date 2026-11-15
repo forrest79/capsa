@@ -108,6 +108,9 @@ func (s *Store) saveSnapshotLocked(device string, it *Item, html []byte, source 
 	s.rev++
 	it.Snapshot = &Snapshot{Size: int64(len(html)), Captured: now, Source: source}
 	it.Updated, it.Rev, it.By = now, s.rev, device
+	if err := s.journalLocked(s.rev); err != nil {
+		return 0, err
+	}
 	if err := s.saveLocked(); err != nil {
 		return 0, err
 	}

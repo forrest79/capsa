@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/forrest79/bookmarks/internal/archive"
 	"github.com/forrest79/bookmarks/internal/auth"
 	"github.com/forrest79/bookmarks/internal/feed"
 	"github.com/forrest79/bookmarks/internal/fetch"
@@ -42,6 +43,7 @@ type Server struct {
 	MaxSnapshot  int64  // bytes
 	SecureCookie bool
 	Fetch        *http.Client // fetches feeds
+	History      History      // the history archive; nil = not configured
 	// Done closes open WebSockets (http.Server.Shutdown does not close hijacked connections).
 	Done    context.Context
 	version string // of the web app files, see appVersion
@@ -67,6 +69,7 @@ func New(st *store.Store, a *auth.Auth, static fs.FS) *Server {
 	s.handle("PUT /api/snapshots/{id}", s.saveSnapshot)
 	s.handle("GET /api/snapshots/{id}", s.snapshot)
 	s.handle("POST /api/feeds/refresh", s.refreshFeeds)
+	s.handle("GET /api/history", s.history)
 	s.handle("GET /api/devices", s.devices)
 	s.handle("DELETE /api/devices/{id}", s.deleteDevice)
 	return s
@@ -167,7 +170,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(CookieName); err == nil && r.Header.Get("Authorization") == "" {
 		s.setCookie(w, c.Value, cookieMaxAge) // renew
 	}
-	writeJSON(w, map[string]any{"version": s.version, "title": s.Title, "rev": s.store.Rev(), "device": publicDevice(device(r))})
+	writeJSON(w, map[string]any{"version": s.version, "title": s.Title, "rev": s.store.Rev(), "device": publicDevice(device(r)),
+		"history": s.History != nil})
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
@@ -284,6 +288,28 @@ func (s *Server) fetchFeed(ctx context.Context, src store.FeedSource) store.Fetc
 		res.Entries = append(res.Entries, store.FetchedEntry{Key: e.Key, URL: e.URL, Title: e.Title, Summary: e.Summary, Published: e.Published})
 	}
 	return res
+}
+
+// History searches the archived versions of records (implemented by archive.Archive).
+type History interface {
+	History(ctx context.Context, q archive.Query) ([]archive.Version, string, error)
+}
+
+func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	if s.History == nil {
+		writeError(w, http.StatusNotFound, "no history archive configured")
+		return
+	}
+	p := r.URL.Query()
+	list, next, err := s.History.History(r.Context(), archive.Query{Text: p.Get("q"), Kind: p.Get("kind"), Cursor: p.Get("cursor")})
+	if errors.Is(err, archive.ErrBadQuery) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if s.fail(w, err) {
+		return
+	}
+	writeJSON(w, map[string]any{"versions": list, "next": next})
 }
 
 func (s *Server) devices(w http.ResponseWriter, r *http.Request) {

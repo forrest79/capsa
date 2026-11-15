@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/forrest79/bookmarks/internal/archive"
 	"github.com/forrest79/bookmarks/internal/auth"
 	"github.com/forrest79/bookmarks/internal/capture"
 	"github.com/forrest79/bookmarks/internal/config"
@@ -82,6 +83,19 @@ func serve(ctx context.Context, cfg config.Config) error {
 	handler.SecureCookie = !cfg.InsecureCookie
 	handler.Done = ctx
 	handler.Fetch = fetch.NewClient(cfg.AllowPrivateNetworks, 30*time.Second)
+
+	if cfg.Postgres != "" {
+		arc, err := archive.Open(cfg.Postgres)
+		if err != nil {
+			return err
+		}
+		defer arc.Close()
+		if err := st.EnableJournal(); err != nil {
+			return err
+		}
+		handler.History = arc
+		go arc.Run(ctx, st)
+	}
 
 	if cfg.ServerSnapshots {
 		client := fetch.NewClient(cfg.AllowPrivateNetworks, capture.Timeout)

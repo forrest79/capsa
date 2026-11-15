@@ -23,6 +23,8 @@ type Config struct {
 	ServerSnapshots bool `json:"serverSnapshots"`
 	// AllowPrivateNetworks lets the server fetch pages and feeds from loopback and private addresses.
 	AllowPrivateNetworks bool `json:"allowPrivateNetworks"`
+	// Postgres is the connection string of the history archive; "" = no archive.
+	Postgres string `json:"postgres"`
 }
 
 // Load reads the configuration file, applies defaults and validates it.

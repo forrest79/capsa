@@ -12,6 +12,7 @@ import { settingsView } from './views/settings.js';
 import { shareView } from './views/share.js';
 import { rssView } from './views/rss.js';
 import { feedsView } from './views/feeds.js';
+import { historyView } from './views/history.js';
 
 const main = document.getElementById('main');
 const client = createClient('');
@@ -19,6 +20,7 @@ const ctx = {
   client,
   sync: null,
   storage: null,
+  features: {}, // {history}: what the server offers (from /api/status, remembered for offline starts)
   offline: null,
   view: () => ctx.sync.view(),
   enqueue: (...ops) => ctx.sync.enqueue(...ops),
@@ -45,8 +47,15 @@ async function boot() {
     }
     // Offline with a stored state: start from it.
   }
+  await loadFeatures(status);
   await start();
   if (status) checkVersion(status.version);
+}
+
+// What the server offers ({history}), remembered for starts without a connection.
+async function loadFeatures(status) {
+  if (status) await ctx.storage.set('features', { history: Boolean(status.history) });
+  ctx.features = (await ctx.storage.get('features')) || {};
 }
 
 async function start() {
@@ -83,7 +92,7 @@ function showStatus({ online, pending, error }) {
   el.title = error || '';
 }
 
-// Route: /share?… or #/tabs, #/groups, #/group/{id}, #/read/{itemId}, #/rss, #/rss/{feedId}, #/feeds, #/settings.
+// Route: /share?… or #/tabs, #/groups, #/group/{id}, #/read/{itemId}, #/history, #/rss, #/rss/{feedId}, #/feeds, #/settings.
 function route() {
   if (location.pathname === '/share') return { view: shareView, key: 'share' };
   const [, section = 'tabs', id = ''] = location.hash.split('/');
@@ -93,6 +102,7 @@ function route() {
     case 'read': return { view: readerView, key: 'read/' + id, id };
     case 'rss': return { view: rssView, key: 'rss', id };
     case 'feeds': return { view: feedsView, key: 'feeds' };
+    case 'history': return { view: historyView, key: 'history' };
     case 'settings': return { view: settingsView, key: 'settings' };
     default: return { view: tabsView, key: 'tabs' };
   }
@@ -106,7 +116,7 @@ function render() {
   if (section !== 'settings') area = section === 'rss' || section === 'feeds' ? 'rss' : 'bookmarks';
   for (const a of document.querySelectorAll('#nav a')) {
     a.classList.toggle('active', a.dataset.section === section);
-    a.hidden = Boolean(a.dataset.area) && a.dataset.area !== area;
+    a.hidden = Boolean(a.dataset.area) && a.dataset.area !== area || Boolean(a.dataset.feature) && !ctx.features[a.dataset.feature];
   }
   for (const a of document.querySelectorAll('#areas a')) {
     a.classList.toggle('active', a.dataset.area === area);
@@ -146,6 +156,7 @@ function showLogin() {
     }
     form.password.value = '';
     await ctx.storage.set('loggedIn', true);
+    await loadFeatures(await client.request('GET', '/api/status').catch(() => null));
     await start();
   };
   form.username.focus();

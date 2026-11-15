@@ -11,7 +11,7 @@ and a Chrome MV3 extension (desktop tab mirroring, snapshots). Specification: `S
 
 ## Commands (run in the project dir)
 
-- `make test` — Go vet + unit/integration tests and JS unit tests
+- `make test` — Go vet + unit/integration tests and JS unit tests (PostgreSQL tests need `BOOKMARKS_TEST_POSTGRES`, also for `make e2e`)
 - `make e2e` — Playwright end-to-end tests (web app and the extension loaded into Chromium)
 - `make build` — build `bin/bookmarks`
 - `make shared` — copy the shared JS modules into the extension (a test fails when they differ)
@@ -24,6 +24,7 @@ and a Chrome MV3 extension (desktop tab mirroring, snapshots). Specification: `S
 - `internal/mhtml` — MHTML (from `chrome.pageCapture`) → one self-contained HTML (data: URIs), sanitized with `x/net/html`
 - `internal/fetch` — HTTP client refusing non-public addresses (checked in the dialer, unless `allowPrivateNetworks`); `Page` downloads a page and inlines its CSS/images, then sanitizes it like a capture
 - `internal/feed` — RSS 2.0 / RSS 1.0 / Atom parsing (`encoding/xml`, any charset); `store/feeds.go` adds new entries on refresh (`POST /api/feeds/refresh`), dedupes by guid per feed, remembers the keys of the last fetch so purged entries never come back
+- `internal/archive` — optional PostgreSQL history (`lib/pq`): `store/journal.go` appends every committed revision to `journal.jsonl` (first line = whole state); the archiver copies it into `versions (kind, id, rev, at, by, data jsonb)` and trims it; `GET /api/history` returns the latest version per record
 - `internal/capture` — worker fetching server snapshots (`source: "server"`) for items that need one; never replaces an up-to-date extension capture (`store.ErrStale`)
 - `internal/server` — JSON API (`X-Bookmarks` header on modifying requests = CSRF protection), WebSocket `/api/ws` sending `{"rev": N}`, snapshots served with a sandbox CSP, static files
 - `internal/auth` — bcrypt password, login rate limit, device tokens (only SHA-256 hashes stored)
@@ -35,5 +36,5 @@ and a Chrome MV3 extension (desktop tab mirroring, snapshots). Specification: `S
 
 - Operation semantics must stay the same in `internal/store/ops.go` and `web/static/js/shared/model.js`.
 - Closing the last browser window (quitting) must never close tabs on the server.
-- Clean, simple code; stdlib first. Dependencies: Go `golang.org/x/crypto`, `golang.org/x/net` (+ `golang.org/x/text` for its charset conversion); JS: none at runtime (Playwright for tests).
+- Clean, simple code; stdlib first. Dependencies: Go `golang.org/x/crypto`, `golang.org/x/net` (+ `golang.org/x/text` for its charset conversion), `github.com/lib/pq` (history archive only); JS: none at runtime (Playwright for tests).
 - Every function covered by unit/integration tests, every user scenario by Playwright.

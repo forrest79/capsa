@@ -177,6 +177,9 @@ func (s *Store) FeedsFetched(results []FetchResult) (rev int64, added int, err e
 		return s.rev, 0, nil
 	}
 	s.rev = a.rev
+	if err := s.journalLocked(s.rev); err != nil {
+		return 0, 0, err
+	}
 	if err := s.saveLocked(); err != nil {
 		return 0, 0, err
 	}

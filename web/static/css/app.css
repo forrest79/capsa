@@ -142,6 +142,7 @@ main { max-width: 760px; margin: 0 auto; padding: 0.75rem 1rem 1.5rem; }
 
 .toolbar { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; }
 .toolbar input { flex: 1; }
+.toolbar select { width: auto; flex: none; }
 .toolbar h2 { flex: 1; margin: 0; font-size: 1.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .section { margin-bottom: 1rem; }
@@ -328,3 +329,4 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 .row .actions { display: flex; flex: none; }
 .sub.error { color: var(--danger); white-space: normal; }
+.center { text-align: center; }
