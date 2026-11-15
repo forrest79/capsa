@@ -5,7 +5,7 @@
 // actions (opening and closing tabs) are linked before their events are processed and never echo back.
 
 import { Sync, createClient } from '../shared/sync.js';
-import { groupItems, groups, isSyncableUrl, needsSnapshot, openTabs, recentlyClosed, uuid } from '../shared/model.js';
+import { groupItems, groups, isSyncableUrl, needsCapture, openTabs, recentlyClosed, uuid } from '../shared/model.js';
 import { faviconOf, matchTabs, normalizeUrl, sameOrder, tabUpdate } from './mirror.js';
 
 const local = chrome.storage.local;
@@ -367,7 +367,7 @@ export class Engine {
       const { attempts = {} } = await local.get('attempts');
       for (;;) {
         const view = this.sync.view();
-        const item = Object.values(view.items).find((it) => !done.has(it.id) && needsSnapshot(view, it) &&
+        const item = Object.values(view.items).find((it) => !done.has(it.id) && needsCapture(view, it) &&
           !(attempts[it.id]?.want === (it.wantSnapshot || 0) && attempts[it.id].count >= MAX_CAPTURE_ATTEMPTS));
         if (!item) break;
         done.add(item.id);
@@ -567,7 +567,7 @@ export class Engine {
         const items = groupItems(view, g.id);
         return {
           id: g.id, name: g.name, offline: g.offline, count: items.length,
-          captured: items.filter((it) => it.snapshot && !needsSnapshot(view, it)).length,
+          captured: items.filter((it) => it.snapshot && !needsCapture(view, it)).length,
           failed: items.filter((it) => attempts[it.id]?.count >= MAX_CAPTURE_ATTEMPTS).length,
         };
       }) : [],

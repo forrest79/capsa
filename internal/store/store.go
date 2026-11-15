@@ -59,9 +59,16 @@ type Group struct {
 
 // Snapshot describes the stored offline copy of an item's page.
 type Snapshot struct {
-	Size     int64 `json:"size"`
-	Captured int64 `json:"captured"`
+	Size     int64  `json:"size"`
+	Captured int64  `json:"captured"`
+	Source   string `json:"source"` // SourceExtension or SourceServer
 }
+
+// Snapshot sources: captured by the desktop extension (the rendered page), or fetched by the server.
+const (
+	SourceExtension = "extension"
+	SourceServer    = "server"
+)
 
 // Item is a page saved in a group.
 type Item struct {

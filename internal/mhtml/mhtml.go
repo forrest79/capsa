@@ -181,6 +181,12 @@ func replacer(refs map[string]string) *strings.Replacer {
 	return strings.NewReplacer(pairs...)
 }
 
+// Sanitize cleans a whole HTML document like the main part of a capture: no scripts, event handlers,
+// refreshes or <base>, uncaptured stylesheet links dropped, and <base target="_blank"> added.
+func Sanitize(doc string) ([]byte, error) {
+	return sanitize(doc, true)
+}
+
 // sanitize removes scripts, event handlers, refreshes and <base>; resources that were not captured are dropped
 // from srcset. The main document gets <base target="_blank">, so links open outside the reader.
 func sanitize(doc string, isMain bool) ([]byte, error) {

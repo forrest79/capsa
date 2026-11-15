@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { controlled, device, login, main, mhtml, unique } from './helpers.js';
+import { controlled, device, login, main, mhtml, pages, unique } from './helpers.js';
 
 test('create, rename, open as tabs, remove an item, delete a group', async ({ page }) => {
   const desk = await device();
@@ -55,7 +55,7 @@ test('offline group: snapshots are downloaded and readable offline', async ({ pa
   await login(page, `#/group/${gid}`);
   await controlled(page);
   await page.getByLabel('Available offline').check();
-  await expect(main(page).getByText('1 of 2 on this device · 1 waiting for capture on the desktop')).toBeVisible();
+  await expect(main(page).getByText('1 of 2 on this device · 1 waiting for capture')).toBeVisible();
   await expect.poll(async () => (await desk.state()).groups.find((g) => g.id === gid).offline).toBe(true);
   // the extension would ask for the capture; here the desktop uploads it
   await desk.api.put(`/api/snapshots/${other}`, { data: mhtml('<p>second</p>') });
@@ -93,4 +93,33 @@ test('changes made offline are sent when back online', async ({ page, context })
   await context.setOffline(false);
   await expect.poll(async () => (await desk.tab(a)).closed).toBeGreaterThan(0);
   await expect(page.locator('#status')).toHaveText('Online');
+});
+
+test('the server saves a copy of pages in offline groups without the extension', async ({ page }) => {
+  const web = await pages();
+  const desk = await device();
+  const gid = unique('sg');
+  const item = unique('si');
+  await desk.ops(
+    { op: 'group.put', id: gid, name: `Server ${gid}` },
+    { op: 'item.put', id: item, group: gid, url: web.page(item), title: `Server page ${item}` },
+  );
+  await login(page, `#/group/${gid}`);
+  await page.getByLabel('Available offline').check();
+  await expect(main(page).getByText("1 of 1 on this device · 1 as the server's copy")).toBeVisible();
+  await expect(main(page).locator(`li[data-id="${item}"]`)).toContainText("server copy");
+  await page.getByRole('link', { name: `Read Server page ${item} offline` }).click();
+  const heading = page.frameLocator('.reader iframe').getByRole('heading', { name: `Content of ${item}` });
+  await expect(heading).toBeVisible();
+  await expect(heading).toHaveCSS('color', 'rgb(200, 0, 0)'); // the stylesheet is inlined, the script removed
+  const snapshot = (await desk.state()).items.find((i) => i.id === item).snapshot;
+  expect(snapshot.source).toBe('server');
+
+  // capture again: a new server copy
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: `Actions for Server page ${item}` }).click();
+  await page.getByRole('button', { name: 'Capture again' }).click();
+  await expect(page.getByText('The page will be captured again.')).toBeVisible();
+  await expect.poll(async () => (await desk.state()).items.find((i) => i.id === item).snapshot.captured).toBeGreaterThan(snapshot.captured);
+  await web.close();
 });

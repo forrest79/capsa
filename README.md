@@ -5,7 +5,7 @@ Your desktop Chrome tabs, synchronized with your phone, and back again.
 - **Synchronized tabs:** the browser extension mirrors the tabs of desktop Chrome to your server. The phone app shows them by window. Tap a tab to open it in Chrome. Close a tab on the phone and it closes on the desktop. Add a page on the phone (*Share → Bookmarks*, or **+**) and it opens on the desktop.
 - **Recently closed:** closed tabs are kept for 30 days and can be restored from any device.
 - **Groups:** save tabs into named groups (from the extension popup, the right-click menu, or the phone), optionally closing them. Open a whole group as tabs again.
-- **Offline reading:** mark a group *Available offline*. The desktop extension captures every page (logged-in content too) and the phone stores the snapshots, so they can be read without a connection.
+- **Offline reading:** mark a group *Available offline*. The server saves a copy of every page at once (no desktop needed). The desktop extension then replaces it with the page as rendered in the browser (logged-in content too). The phone stores the snapshots, so they can be read without a connection.
 - **Single user, self-hosted:** one Go binary, data in a JSON file and snapshot files.
 
 Chrome on Android has no extensions, and no app can see its tabs. The phone side is therefore an installable web app that holds the synchronized list. It cannot see what you do inside mobile Chrome afterwards (following a link to another page), so share a page to add it. See [SPEC.md](SPEC.md) for the whole design.
@@ -98,6 +98,8 @@ Open the server's address in Chrome on Android, log in, and choose *Add to Home 
 | `username`, `passwordHash` | — | login (`bookmarks hash-password`) |
 | `maxSnapshotMB` | `50` | size limit of one page snapshot (keep nginx `client_max_body_size` at twice this) |
 | `retentionDays` | `30` | how long closed tabs and deleted groups/pages are kept |
+| `serverSnapshots` | `true` | the server fetches a copy of pages in offline groups itself (pages behind a login or built by JavaScript come out incomplete until the extension captures them) |
+| `allowPrivateNetworks` | `false` | let the server fetch pages from `localhost` and private addresses (your LAN); otherwise only public addresses are reached |
 | `insecureCookie` | `false` | allow the session cookie over plain HTTP (development only) |
 
 Devices (each extension and each installed app) are listed in the app's *Settings*, where they can be revoked.

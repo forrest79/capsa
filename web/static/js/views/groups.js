@@ -28,7 +28,7 @@ export function itemCount(n) {
   return n === 1 ? '1 page' : `${n} pages`;
 }
 
-// Offline state of a group: all downloaded / n of m / waiting for the desktop to capture.
+// Offline state of a group: all downloaded / n of m / waiting for a capture.
 export function offlineBadge(st) {
   if (st.items && st.downloaded === st.items) return h('span', { class: 'badge ok' }, '✓ Offline');
   if (st.waiting) return h('span', { class: 'badge warn' }, `${st.waiting} to capture`);

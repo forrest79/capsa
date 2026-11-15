@@ -262,10 +262,10 @@ All implemented:
 9. Extension: popup, context menu, save to group
 10. Extension: capture queue + snapshots
 11. Deployment files and README
+12. Server-side snapshots (fetching with the address filter, inlining, `source`, the extension replacing server snapshots)
 
 Next:
 
-12. Server-side snapshots (fetching with the address filter, inlining, `source`, the extension replacing server snapshots)
 13. Feeds on the server (records, operations, parsing, refresh API)
 14. RSS in the PWA (sections, New, Feeds, OPML import)
 15. History archive (journal, PostgreSQL archiver, history API and screen)

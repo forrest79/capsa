@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -264,5 +265,67 @@ func TestSnapshots(t *testing.T) {
 	apply(t, s, Op{Op: "item.put", ID: "i", URL: ptr("https://other.cz/")})
 	if s.items["i"].Snapshot != nil {
 		t.Error("snapshot kept for another URL")
+	}
+}
+
+func TestServerSnapshots(t *testing.T) {
+	s, clk := open(t, t.TempDir())
+	apply(t, s,
+		Op{Op: "group.put", ID: "g", Name: ptr("G")},
+		Op{Op: "group.put", ID: "off", Name: ptr("Offline"), Offline: ptr(true)},
+		Op{Op: "item.put", ID: "plain", Group: ptr("g"), URL: ptr("https://a.cz/")},
+		Op{Op: "item.put", ID: "o1", Group: ptr("off"), URL: ptr("https://b.cz/")},
+		Op{Op: "item.put", ID: "o2", Group: ptr("off"), URL: ptr("https://c.cz/")},
+	)
+	ids := func() []string {
+		var out []string
+		for _, r := range s.WantedSnapshots() {
+			out = append(out, r.ID+" "+r.URL)
+		}
+		return out
+	}
+	if got := ids(); !slices.Equal(got, []string{"o1 https://b.cz/", "o2 https://c.cz/"}) {
+		t.Errorf("wanted = %v", got)
+	}
+
+	rev, err := s.SaveServerSnapshot("o1", "https://b.cz/", []byte("<p>server</p>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := s.items["o1"]; it.Snapshot.Source != SourceServer || it.By != ServerDevice || it.Rev != rev {
+		t.Errorf("item = %+v", it)
+	}
+	// the extension's capture of o2 wins over a server fetch that finishes later
+	if _, err := s.SaveSnapshot("d", "o2", []byte("<p>ext</p>")); err != nil {
+		t.Fatal(err)
+	}
+	if s.items["o2"].Snapshot.Source != SourceExtension {
+		t.Errorf("source = %q", s.items["o2"].Snapshot.Source)
+	}
+	if _, err := s.SaveServerSnapshot("o2", "https://c.cz/", []byte("x")); err != ErrStale {
+		t.Errorf("over an extension snapshot: %v", err)
+	}
+	if got := ids(); len(got) != 0 {
+		t.Errorf("wanted after capture = %v", got)
+	}
+
+	// a recapture asks the server again (also outside offline groups); a changed URL makes the result stale
+	clk.t = clk.t.Add(time.Second)
+	apply(t, s, Op{Op: "item.recapture", ID: "plain"}, Op{Op: "item.recapture", ID: "o2"})
+	if got := ids(); !slices.Equal(got, []string{"o2 https://c.cz/", "plain https://a.cz/"}) {
+		t.Errorf("wanted after recapture = %v", got)
+	}
+	apply(t, s, Op{Op: "item.put", ID: "plain", URL: ptr("https://moved.cz/")})
+	if _, err := s.SaveServerSnapshot("plain", "https://a.cz/", []byte("x")); err != ErrStale {
+		t.Errorf("changed URL: %v", err)
+	}
+	apply(t, s, Op{Op: "item.delete", ID: "plain"}, Op{Op: "group.delete", ID: "off"})
+	for _, id := range []string{"plain", "o2", "missing"} {
+		if _, err := s.SaveServerSnapshot(id, "https://c.cz/", []byte("x")); err != ErrStale {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	if got := ids(); len(got) != 0 {
+		t.Errorf("wanted after delete = %v", got)
 	}
 }

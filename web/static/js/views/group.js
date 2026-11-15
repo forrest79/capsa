@@ -28,7 +28,7 @@ export const groupView = {
       h('label', { class: 'switch' },
         h('input', { type: 'checkbox', checked: g.offline, onchange: (e) => ctx.enqueue({ op: 'group.put', id, offline: e.target.checked }) }),
         h('span', { class: 'text' }, 'Available offline',
-          h('span', { class: 'sub' }, g.offline ? offlineText(st) : 'Snapshots are captured by the desktop extension and stored on this device.'))),
+          h('span', { class: 'sub' }, g.offline ? offlineText(st) : 'The server saves a copy of every page at once, the desktop extension replaces it with the page as you see it. Copies are stored on this device.'))),
       items.length
         ? h('ul', { class: 'list', 'aria-label': g.name }, items.map((it) => itemRow(ctx, g, it)))
         : h('p', { class: 'empty' }, 'No pages in this group.'),
@@ -38,7 +38,8 @@ export const groupView = {
 
 function offlineText(st) {
   const parts = [`${st.downloaded} of ${st.items} on this device`];
-  if (st.waiting) parts.push(`${st.waiting} waiting for capture on the desktop`);
+  if (st.waiting) parts.push(`${st.waiting} waiting for capture`);
+  if (st.server) parts.push(`${st.server} as the server's copy`);
   return parts.join(' · ');
 }
 
@@ -47,7 +48,7 @@ function itemRow(ctx, g, it) {
   return h('li', { class: 'row', 'data-id': it.id },
     h('a', { class: 'main', href: it.url, target: '_blank', rel: 'noopener' },
       favicon(it),
-      h('span', { class: 'text' }, h('span', { class: 'title' }, it.title || it.url), h('span', { class: 'sub' }, domain(it.url)))),
+      h('span', { class: 'text' }, h('span', { class: 'title' }, it.title || it.url), h('span', { class: 'sub' }, domain(it.url) + (it.snapshot?.source === 'server' ? ' · server copy' : '')))),
     readable && h('a', { class: 'button', href: `#/read/${it.id}`, 'aria-label': `Read ${it.title || it.url} offline`, title: 'Read the snapshot' }, '📄'),
     h('button', { class: 'icon', 'aria-label': `Actions for ${it.title || it.url}`, title: 'Actions', onclick: () => itemMenu(ctx, it) }, '⋮'));
 }
@@ -69,7 +70,7 @@ async function itemMenu(ctx, it) {
       break;
     case 'capture':
       await ctx.enqueue({ op: 'item.recapture', id: it.id });
-      toast('The desktop extension will capture the page.');
+      toast('The page will be captured again.');
       break;
     case 'remove':
       await ctx.enqueue({ op: 'item.delete', id: it.id });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyChanges, applyOps, domain, emptyState, groupItems, groups, isSyncableUrl, needsSnapshot, openTabs, recentlyClosed, sharedUrl, tabSections,
+  applyChanges, applyOps, domain, emptyState, groupItems, groups, isSyncableUrl, needsCapture, needsSnapshot, openTabs, recentlyClosed, sharedUrl, tabSections,
 } from '../../web/static/js/shared/model.js';
 
 const tab = (id, extra = {}) => ({ id, url: `https://${id}.cz/`, title: id, favicon: '', win: '', pos: 0, pinned: false, closed: 0, created: 1, rev: 1, ...extra });
@@ -99,4 +99,27 @@ test('helpers', () => {
   assert.equal(sharedUrl(p({ url: 'https://a.cz/' })), 'https://a.cz/');
   assert.equal(sharedUrl(p({ text: 'Look at this https://b.cz/x?y=1 nice' })), 'https://b.cz/x?y=1');
   assert.equal(sharedUrl(p({ url: '', text: 'no link' })), null);
+});
+
+test('needsCapture: the extension replaces server snapshots', () => {
+  const s = applyOps(emptyState(), [
+    { op: 'group.put', id: 'g', name: 'G' },
+    { op: 'group.put', id: 'off', name: 'Off', offline: true },
+    { op: 'item.put', id: 'plain', group: 'g', url: 'https://a.cz/' },
+    { op: 'item.put', id: 'srv', group: 'off', url: 'https://b.cz/' },
+    { op: 'item.put', id: 'ext', group: 'off', url: 'https://c.cz/' },
+    { op: 'item.put', id: 'none', group: 'off', url: 'https://d.cz/' },
+  ]);
+  s.items.plain = { ...s.items.plain, snapshot: { captured: 10, size: 1, source: 'server' } };
+  s.items.srv = { ...s.items.srv, snapshot: { captured: 10, size: 1, source: 'server' } };
+  s.items.ext = { ...s.items.ext, snapshot: { captured: 10, size: 1, source: 'extension' } };
+  assert.ok(!needsCapture(s, s.items.plain)); // a server copy outside offline groups is enough
+  assert.ok(needsCapture(s, s.items.srv));
+  assert.ok(!needsCapture(s, s.items.ext));
+  assert.ok(needsCapture(s, s.items.none));
+  const r = applyOps(s, [{ op: 'item.recapture', id: 'plain' }], 5);
+  r.items.plain = { ...r.items.plain, snapshot: { captured: 10, size: 1, source: 'server' } };
+  assert.ok(needsCapture(r, r.items.plain)); // recapture asked: the server answered first, the desktop still captures
+  const d = applyOps(s, [{ op: 'item.delete', id: 'srv' }]);
+  assert.ok(!needsCapture(d, d.items.srv));
 });

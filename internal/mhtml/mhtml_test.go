@@ -130,3 +130,19 @@ func TestFirstDataCandidate(t *testing.T) {
 		}
 	}
 }
+
+func TestSanitize(t *testing.T) {
+	out, err := Sanitize(`<html><head><script>x()</script><link rel="stylesheet" href="https://a.cz/s.css"></head><body onload="y()"><p>ok</p></body></html>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(out)
+	for _, bad := range []string{"<script", "s.css", "onload"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("contains %q: %s", bad, got)
+		}
+	}
+	if !strings.Contains(got, `<base target="_blank"/>`) || !strings.Contains(got, "<p>ok</p>") {
+		t.Errorf("Sanitize = %s", got)
+	}
+}

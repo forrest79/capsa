@@ -21,7 +21,9 @@ import (
 	"time"
 
 	"github.com/forrest79/bookmarks/internal/auth"
+	"github.com/forrest79/bookmarks/internal/capture"
 	"github.com/forrest79/bookmarks/internal/config"
+	"github.com/forrest79/bookmarks/internal/fetch"
 	"github.com/forrest79/bookmarks/internal/server"
 	"github.com/forrest79/bookmarks/internal/store"
 	"github.com/forrest79/bookmarks/web"
@@ -79,6 +81,14 @@ func serve(ctx context.Context, cfg config.Config) error {
 	handler.MaxSnapshot = cfg.MaxSnapshotMB << 20
 	handler.SecureCookie = !cfg.InsecureCookie
 	handler.Done = ctx
+
+	if cfg.ServerSnapshots {
+		client := fetch.NewClient(cfg.AllowPrivateNetworks, capture.Timeout)
+		worker := &capture.Worker{Store: st, Page: func(ctx context.Context, url string) ([]byte, error) {
+			return fetch.Page(ctx, client, url, handler.MaxSnapshot)
+		}}
+		go worker.Run(ctx)
+	}
 
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {

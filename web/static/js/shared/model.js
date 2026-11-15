@@ -144,6 +144,14 @@ export function needsSnapshot(state, item) {
   return !item.snapshot && Boolean(state.groups[item.group]?.offline);
 }
 
+// Whether the desktop extension should capture an item: it needs a snapshot, or it has only the server's copy
+// (fetched without the browser's logins and scripts) and is in an offline group or a recapture was asked for.
+export function needsCapture(state, item) {
+  if (needsSnapshot(state, item)) return true;
+  return !item.deleted && item.snapshot?.source === 'server' &&
+    (Boolean(item.wantSnapshot) || Boolean(state.groups[item.group]?.offline));
+}
+
 export function domain(url) {
   try {
     return new URL(url).hostname.replace(/^www\./, '');

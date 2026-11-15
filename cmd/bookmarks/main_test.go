@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,7 +54,13 @@ func TestServe(t *testing.T) {
 	ln.Close()
 	cfg, _ := json.Marshal(map[string]any{
 		"listen": addr, "dataDir": dir, "username": "u", "passwordHash": strings.TrimSpace(hash.String()), "insecureCookie": true,
+		"allowPrivateNetworks": true,
 	})
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<h1>Fetched by the server</h1>"))
+	}))
+	defer page.Close()
 	cfgPath := filepath.Join(dir, "config.json")
 	os.WriteFile(cfgPath, cfg, 0o600)
 
@@ -97,6 +104,24 @@ func TestServe(t *testing.T) {
 	}
 	if out := post("/api/ops", token, `{"ops":[{"op":"tab.put","id":"a","url":"https://a.cz/"}]}`); out["rev"] != 1.0 {
 		t.Errorf("ops = %v", out)
+	}
+	// an item in an offline group gets a snapshot fetched by the server
+	post("/api/ops", token, `{"ops":[{"op":"group.put","id":"g","name":"G","offline":true},{"op":"item.put","id":"i","group":"g","url":"`+page.URL+`/"}]}`)
+	var snapshot string
+	for range 200 {
+		req, _ := http.NewRequest("GET", base+"/api/snapshots/i", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		if res, err := http.DefaultClient.Do(req); err == nil {
+			b, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			if snapshot = string(b); res.StatusCode == 200 {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(snapshot, "<h1>Fetched by the server</h1>") {
+		t.Errorf("snapshot = %q", snapshot)
 	}
 
 	cancel()

@@ -2,7 +2,7 @@ import { chromium, expect, test as base } from '@playwright/test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BASE, device, unique } from './helpers.js';
+import { BASE, device, pages, unique } from './helpers.js';
 
 // A browser (profile in dir) with the extension loaded; pages on *.example are served by a route.
 async function launch(dir) {
@@ -179,6 +179,25 @@ test('saving to an offline group captures the page; the capture queue loads page
   await expect.poll(async () => (await desk.state()).items.find((i) => i.id === iid)?.snapshot?.size || 0, { timeout: 30_000 }).toBeGreaterThan(0);
   expect((await desk.state()).tabs.some((t) => t.url === `https://${other}.example/`)).toBe(false);
   await expect.poll(() => urls(sw)).not.toContain(`https://${other}.example/`);
+});
+
+test("the extension replaces the server's copy with its own capture", async ({ context, sw }) => {
+  const web = await pages();
+  const desk = await emptySession();
+  const gid = unique('g');
+  const iid = unique('i');
+  await desk.ops(
+    { op: 'group.put', id: gid, name: `Offline ${gid}`, offline: true },
+    { op: 'item.put', id: iid, group: gid, url: web.page(iid), title: 'Server first' },
+  );
+  const source = async () => (await desk.state()).items.find((i) => i.id === iid)?.snapshot?.source;
+  await expect.poll(source).toBe('server');
+  expect(await (await desk.api.get(`/api/snapshots/${iid}`)).text()).toContain(`Content of ${iid}`);
+
+  await connect(context, sw);
+  await expect.poll(source, { timeout: 20_000 }).toBe('extension');
+  expect(await (await desk.api.get(`/api/snapshots/${iid}`)).text()).toContain('scripted'); // the page as rendered
+  await web.close();
 });
 
 test('popup lists groups and saves to a new group', async ({ context, sw }) => {

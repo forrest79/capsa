@@ -76,13 +76,15 @@ export class OfflineSnapshots {
     }
   }
 
-  // {items, downloaded, waiting}: waiting = items without a snapshot (the desktop has not captured them yet).
+  // {items, downloaded, waiting, server}: waiting = items without a snapshot (not captured yet),
+  // server = items with the server's copy only (the desktop has not captured them yet).
   status(state, groupId) {
     const items = groupItems(state, groupId);
     return {
       items: items.length,
       downloaded: items.filter((it) => it.snapshot && this.cached.get(it.id) === it.snapshot.captured).length,
       waiting: items.filter((it) => !it.snapshot).length,
+      server: items.filter((it) => it.snapshot?.source === 'server').length,
     };
   }
 

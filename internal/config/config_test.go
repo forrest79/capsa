@@ -19,18 +19,20 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Title != "Bookmarks" || cfg.Listen != "127.0.0.1:8080" || cfg.MaxSnapshotMB != 50 || cfg.RetentionDays != 30 || cfg.InsecureCookie {
+	if cfg.Title != "Bookmarks" || cfg.Listen != "127.0.0.1:8080" || cfg.MaxSnapshotMB != 50 || cfg.RetentionDays != 30 || cfg.InsecureCookie ||
+		!cfg.ServerSnapshots || cfg.AllowPrivateNetworks {
 		t.Errorf("cfg = %+v", cfg)
 	}
 }
 
 func TestFull(t *testing.T) {
 	cfg, err := load(t, `{"title": "Tabs", "listen": ":9000", "dataDir": "/d", "username": "u", "passwordHash": "h",
-		"maxSnapshotMB": 5, "retentionDays": 7, "insecureCookie": true}`)
+		"maxSnapshotMB": 5, "retentionDays": 7, "insecureCookie": true, "serverSnapshots": false, "allowPrivateNetworks": true}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Title != "Tabs" || cfg.Listen != ":9000" || cfg.MaxSnapshotMB != 5 || cfg.RetentionDays != 7 || !cfg.InsecureCookie {
+	if cfg.Title != "Tabs" || cfg.Listen != ":9000" || cfg.MaxSnapshotMB != 5 || cfg.RetentionDays != 7 || !cfg.InsecureCookie ||
+		cfg.ServerSnapshots || !cfg.AllowPrivateNetworks {
 		t.Errorf("cfg = %+v", cfg)
 	}
 }

@@ -22,15 +22,17 @@ and a Chrome MV3 extension (desktop tab mirroring, snapshots). Specification: `S
 
 - `internal/store` — state in `state.json` (atomic writes) + `snapshots/{itemId}.html`; operations (`ops.go`) with a global revision; changes since a revision; tombstones purged after `retentionDays`; devices (token hashes)
 - `internal/mhtml` — MHTML (from `chrome.pageCapture`) → one self-contained HTML (data: URIs), sanitized with `x/net/html`
+- `internal/fetch` — HTTP client refusing non-public addresses (checked in the dialer, unless `allowPrivateNetworks`); `Page` downloads a page and inlines its CSS/images, then sanitizes it like a capture
+- `internal/capture` — worker fetching server snapshots (`source: "server"`) for items that need one; never replaces an up-to-date extension capture (`store.ErrStale`)
 - `internal/server` — JSON API (`X-Bookmarks` header on modifying requests = CSRF protection), WebSocket `/api/ws` sending `{"rev": N}`, snapshots served with a sandbox CSP, static files
 - `internal/auth` — bcrypt password, login rate limit, device tokens (only SHA-256 hashes stored)
 - `web/static/js/shared/` — `model.js` (state, the same operation rules as `ops.go`, applied optimistically) and `sync.js` (outbox, pull, WebSocket); **copied** to `extension/shared/`
 - `web/static/js/` — plain JS web app, no framework, no bundler: views in `views/`, offline snapshots in `offline.js` (Cache Storage), service worker `sw.js` (every static file must be listed, checked by a Go test)
-- `extension/lib/engine.js` — mirroring: all events and remote changes run in one serialized queue; browser tab id → synced id links in `chrome.storage.session`; reconciliation (`mirror.js` `matchTabs`) after a browser start, login and resume; capture queue (minimized capture window, never synchronized)
+- `extension/lib/engine.js` — mirroring: all events and remote changes run in one serialized queue; browser tab id → synced id links in `chrome.storage.session`; reconciliation (`mirror.js` `matchTabs`) after a browser start, login and resume; capture queue (minimized capture window, never synchronized; `needsCapture` also replaces server snapshots)
 
 ## Rules
 
 - Operation semantics must stay the same in `internal/store/ops.go` and `web/static/js/shared/model.js`.
 - Closing the last browser window (quitting) must never close tabs on the server.
-- Clean, simple code; stdlib first. Dependencies: Go `golang.org/x/crypto`, `golang.org/x/net`; JS: none at runtime (Playwright for tests).
+- Clean, simple code; stdlib first. Dependencies: Go `golang.org/x/crypto`, `golang.org/x/net` (+ `golang.org/x/text` for its charset conversion); JS: none at runtime (Playwright for tests).
 - Every function covered by unit/integration tests, every user scenario by Playwright.
