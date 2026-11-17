@@ -29,6 +29,7 @@ const ctx = {
 };
 
 let current = null; // {view, key}
+let online = false; // last rendered connection state
 let area = 'bookmarks'; // 'bookmarks' or 'rss': the bottom navigation shown (Settings keeps the current one)
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -73,7 +74,13 @@ async function start() {
       render();
       ctx.offline.sync(sync.state);
     },
-    onStatus: showStatus,
+    onStatus: (status) => {
+      showStatus(status);
+      if (status.online !== online) {
+        online = status.online;
+        render(); // views enable or disable online-only actions
+      }
+    },
     onUnauthorized: () => logout(false),
   }).load();
   ctx.offline.sync(ctx.sync.state);

@@ -83,6 +83,15 @@ test('add a feed, refresh, add entries to tabs and a group, dismiss with undo', 
   await expect(entries.getByRole('listitem')).toHaveCount(1);
 });
 
+test('Refresh is enabled once online when the app opens on RSS', async ({ page }) => {
+  const desk = await device();
+  await desk.ops({ op: 'feed.put', id: unique('feed'), url: web.feed(unique('open'), []) });
+  await login(page, '#/rss');
+  await page.reload();
+  await expect(page.locator('#status')).toHaveText(/Online/);
+  await expect(main(page).getByRole('button', { name: 'Refresh' })).toBeEnabled();
+});
+
 test('import OPML, rename and delete a feed', async ({ page }) => {
   const a = unique('opa');
   const b = unique('opb');
