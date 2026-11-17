@@ -21,7 +21,8 @@ export class Sync {
     this.error = '';
     this.flushing = null;
     this.pulling = null;
-    this.retryDelay = 1000;
+    this.retryDelay = 1000; // of failed requests
+    this.wsDelay = 1000; // of WebSocket reconnects
     this.ws = null;
     this.stopped = false;
   }
@@ -144,26 +145,29 @@ export class Sync {
         this.stop();
         this.onUnauthorized();
       } else if (msg.rev !== this.state.rev || this.outbox.length) {
+        this.wsDelay = 1000;
         this.flush();
       } else {
-        this.retryDelay = 1000;
+        this.wsDelay = this.retryDelay = 1000;
         this.setOnline(true, '');
       }
     };
+    // A lost WebSocket only means no notifications (e.g. a proxy refusing it): whether the server is
+    // reachable is decided by the requests, so a flush follows instead of going offline.
     ws.onclose = () => {
       clearInterval(ping);
       this.ws = null;
       if (this.stopped) return;
-      this.setOnline(false, this.error);
+      this.flush();
       clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = setTimeout(() => this.connect(), this.retryDelay);
-      this.retryDelay = Math.min(this.retryDelay * 2, 60_000);
+      this.reconnectTimer = setTimeout(() => this.connect(), this.wsDelay);
+      this.wsDelay = Math.min(this.wsDelay * 2, 60_000);
     };
   }
 
   // Reconnects at once (e.g. the network came back or the app became visible).
   reconnect() {
-    this.retryDelay = 1000;
+    this.retryDelay = this.wsDelay = 1000;
     if (!this.ws) {
       clearTimeout(this.reconnectTimer);
       this.connect();

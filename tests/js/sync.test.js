@@ -100,3 +100,35 @@ test('a state stored by an older version gets the newer record kinds', async () 
   assert.deepEqual(sync.state.entries, {});
   assert.ok(sync.state.tabs.a);
 });
+
+test('a refused WebSocket keeps the app online while requests succeed', async (t) => {
+  const sockets = [];
+  class FakeWebSocket {
+    static OPEN = 1;
+    constructor() { sockets.push(this); }
+    close() { this.onclose?.(); }
+  }
+  const original = globalThis.WebSocket;
+  globalThis.WebSocket = FakeWebSocket;
+  t.after(() => { globalThis.WebSocket = original; });
+
+  const srv = fakeServer();
+  const statuses = [];
+  const sync = await new Sync({ client: srv.client, storage: memoryStorage(), wsUrl: 'ws://x/api/ws', onStatus: (s) => statuses.push(s.online) }).load();
+  await sync.flush();
+  sync.connect();
+  sockets[0].onclose(); // refused by a proxy
+  assert.equal(sync.ws, null);
+  await sync.flushing;
+  assert.equal(sync.status().online, true, 'requests still work');
+  assert.ok(!statuses.slice(1).includes(false), 'never reported offline');
+  assert.equal(sync.wsDelay, 2000, 'WebSocket reconnects back off on their own');
+  assert.equal(sync.retryDelay, 1000);
+
+  srv.fail = 1; // the network is really gone
+  sync.connect();
+  sockets[1].onclose();
+  await sync.flushing;
+  assert.equal(sync.status().online, false);
+  sync.stop();
+});
