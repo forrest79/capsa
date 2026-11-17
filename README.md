@@ -123,7 +123,14 @@ To build for another server, cross-compile, e.g. `GOOS=linux GOARCH=arm64 go bui
 
 6. Check: open `https://capsa.example.com` and log in. With the history, after a change `sudo -u capsa psql capsa -c 'SELECT count(*) FROM versions'` is above zero and the app's *History* screen finds it.
 
-**Update:** build, then `sudo install -m 755 bin/capsa /usr/local/bin/capsa && sudo systemctl restart capsa`. Open apps offer a reload to the new version.
+**Update** from your machine over SSH: put the server into `deploy.mk` (not in git) and run `make deploy`. It builds a static Linux binary, uploads it, replaces `/usr/local/bin/capsa` (the running service keeps the old file until it restarts) and restarts the service, which shuts down gracefully. Open apps offer a reload to the new version.
+
+```sh
+echo 'HOST = user@capsa.example.com' > deploy.mk   # optionally also GOARCH = arm64
+make deploy
+```
+
+On the server itself: build, then `sudo install -m 755 bin/capsa /usr/local/bin/capsa && sudo systemctl restart capsa`.
 
 **Backup:** `/var/lib/capsa` (`state.json`, `journal.jsonl` and `snapshots/`), and the PostgreSQL database when the history is on (`sudo -u postgres pg_dump capsa > capsa.sql`).
 

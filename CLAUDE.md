@@ -16,6 +16,7 @@ and a Chrome MV3 extension (desktop tab mirroring, snapshots). Specification: `S
 - `make build` — build `bin/capsa`
 - `make shared` — copy the shared JS modules into the extension (a test fails when they differ)
 - `make extension` — `dist/capsa-extension.zip`
+- `make deploy` — cross-compile, upload to `HOST` from `deploy.mk` (not in git), replace `/usr/local/bin/capsa`, restart the service
 - `npm run icons` — render the PNG icons from the SVGs
 
 ## Architecture

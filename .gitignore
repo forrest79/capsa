@@ -4,4 +4,5 @@
 /playwright-report/
 /tests/e2e/.run/
 /config.json
+/deploy.mk
 /dist/
