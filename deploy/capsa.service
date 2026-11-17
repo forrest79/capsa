@@ -1,7 +1,8 @@
 [Unit]
 Description=Capsa
-After=network-online.target
-Wants=network-online.target
+# A local PostgreSQL (history archive) starts first; harmless without it.
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
 
 [Service]
 User=capsa

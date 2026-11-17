@@ -26,13 +26,13 @@ Chrome on Android has no extensions, and no app can see its tabs. The phone side
 
 ### Server (Debian)
 
-Build (requires Go; nothing else is needed):
+Build (requires Go; nothing else is needed, also not on the server):
 
 ```sh
 make build                      # → bin/capsa (web app embedded)
 ```
 
-To build for another server, cross-compile, e.g. `GOOS=linux GOARCH=arm64 go build -o bin/capsa ./cmd/capsa`.
+To build for another server, cross-compile, e.g. `GOOS=linux GOARCH=arm64 go build -o bin/capsa ./cmd/capsa`. Copy `bin/capsa`, `config.example.json` and `deploy/nginx.conf` to the server; the commands below run there.
 
 1. Install the binary, create the user and the directories:
 
@@ -43,7 +43,17 @@ To build for another server, cross-compile, e.g. `GOOS=linux GOARCH=arm64 go bui
    sudo install -d -m 750 -o root -g capsa /etc/capsa
    ```
 
-2. Create the configuration (see [Configuration](#configuration)). Hash the password and paste the hash into `passwordHash`:
+2. Optional, for the history: create the PostgreSQL database. The database user has the name of the system user, so the app logs in through the local socket without a password (Debian's default `peer` authentication):
+
+   ```sh
+   sudo apt install postgresql
+   sudo -u postgres createuser capsa
+   sudo -u postgres createdb --owner capsa capsa
+   ```
+
+   The table is created on start, and the whole current state is archived first. Changes are written to `journal.jsonl` and copied to PostgreSQL, so nothing is lost while the database is down (it is retried every minute). For a database on another server, create the user with `createuser --pwprompt capsa` and use a connection string like `postgres://capsa:PASSWORD@db.example.com/capsa?sslmode=require`.
+
+3. Create the configuration (see [Configuration](#configuration)). Hash the password and paste the hash into `passwordHash`:
 
    ```sh
    read -rs P && echo "$P" | capsa hash-password && unset P   # keeps the password out of shell history
@@ -51,16 +61,57 @@ To build for another server, cross-compile, e.g. `GOOS=linux GOARCH=arm64 go bui
    sudoedit /etc/capsa/config.json
    ```
 
-3. Install and start the systemd service ([`deploy/capsa.service`](deploy/capsa.service); only `/var/lib/capsa` is writable):
-
-   ```sh
-   sudo install -m 644 deploy/capsa.service /etc/systemd/system/capsa.service
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now capsa
-   journalctl -u capsa -f
+   ```json
+   {
+   	"title": "Capsa",
+   	"listen": "127.0.0.1:8080",
+   	"dataDir": "/var/lib/capsa",
+   	"username": "jakub",
+   	"passwordHash": "$2a$10$...",
+   	"maxSnapshotMB": 50,
+   	"retentionDays": 30,
+   	"postgres": "host=/var/run/postgresql dbname=capsa sslmode=disable"
+   }
    ```
 
-4. Put nginx with HTTPS in front ([`deploy/nginx.conf`](deploy/nginx.conf), including the WebSocket location). HTTPS is required for installing the app and for offline mode.
+   Leave out `postgres` without the history. Unknown keys are errors, so a typo stops the start.
+
+4. Create the systemd service `/etc/systemd/system/capsa.service` (the same as [`deploy/capsa.service`](deploy/capsa.service)):
+
+   ```sh
+   sudo tee /etc/systemd/system/capsa.service > /dev/null <<'EOF'
+   [Unit]
+   Description=Capsa
+   # A local PostgreSQL (history archive) starts first; harmless without it.
+   After=network-online.target postgresql.service
+   Wants=network-online.target postgresql.service
+
+   [Service]
+   User=capsa
+   Group=capsa
+   ExecStart=/usr/local/bin/capsa -config /etc/capsa/config.json
+   Restart=on-failure
+
+   # Hardening: only the data directory is writable.
+   NoNewPrivileges=true
+   ProtectSystem=strict
+   ProtectHome=true
+   PrivateTmp=true
+   ReadWritePaths=/var/lib/capsa
+
+   [Install]
+   WantedBy=multi-user.target
+   EOF
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now capsa
+   journalctl -u capsa -f          # "capsa: data in /var/lib/capsa, listening on http://127.0.0.1:8080"
+   ```
+
+   - `After`/`Wants=postgresql.service` start a local PostgreSQL first (harmless without it; the app also starts while the database is down).
+   - The service runs as `capsa`; the whole file system is read-only for it except `/var/lib/capsa`, home directories are hidden and `/tmp` is private. The PostgreSQL socket still works.
+   - `Restart=on-failure` restarts it after a crash; `systemctl stop` shuts it down cleanly (open requests get 10 s).
+
+5. Put nginx with HTTPS in front ([`deploy/nginx.conf`](deploy/nginx.conf), including the WebSocket location). HTTPS is required for installing the app and for offline mode. Keep `client_max_body_size` at twice `maxSnapshotMB`.
 
    ```sh
    sudo apt install nginx certbot python3-certbot-nginx
@@ -70,19 +121,11 @@ To build for another server, cross-compile, e.g. `GOOS=linux GOARCH=arm64 go bui
    sudo nginx -t && sudo systemctl reload nginx
    ```
 
+6. Check: open `https://capsa.example.com` and log in. With the history, after a change `sudo -u capsa psql capsa -c 'SELECT count(*) FROM versions'` is above zero and the app's *History* screen finds it.
+
 **Update:** build, then `sudo install -m 755 bin/capsa /usr/local/bin/capsa && sudo systemctl restart capsa`. Open apps offer a reload to the new version.
 
-**Backup:** `/var/lib/capsa` (`state.json`, `journal.jsonl` and `snapshots/`), and the PostgreSQL database when the history is on.
-
-### History archive (optional)
-
-```sh
-sudo apt install postgresql
-sudo -u postgres createuser --pwprompt capsa
-sudo -u postgres createdb --owner capsa capsa
-```
-
-Set `"postgres": "postgres://capsa:PASSWORD@localhost/capsa?sslmode=disable"` in the config and restart. The table is created on start, and the whole current state is archived first. Changes are written to `journal.jsonl` and copied to PostgreSQL, so nothing is lost while the database is down (it is retried every minute).
+**Backup:** `/var/lib/capsa` (`state.json`, `journal.jsonl` and `snapshots/`), and the PostgreSQL database when the history is on (`sudo -u postgres pg_dump capsa > capsa.sql`).
 
 ### Desktop: the extension
 
@@ -112,7 +155,7 @@ Open the server's address in Chrome on Android, log in, and choose *Add to Home 
 | `retentionDays` | `30` | how long closed tabs and deleted groups/pages are kept |
 | `serverSnapshots` | `true` | the server fetches a copy of pages in offline groups itself (pages behind a login or built by JavaScript come out incomplete until the extension captures them) |
 | `allowPrivateNetworks` | `false` | let the server fetch pages from `localhost` and private addresses (your LAN); otherwise only public addresses are reached |
-| `postgres` | `""` | connection string of the history archive, e.g. `postgres://capsa:secret@localhost/capsa?sslmode=disable`; empty = no history |
+| `postgres` | `""` | connection string of the history archive, e.g. `host=/var/run/postgresql dbname=capsa sslmode=disable` (local socket, no password) or `postgres://capsa:secret@db.example.com/capsa?sslmode=require`; empty = no history |
 | `insecureCookie` | `false` | allow the session cookie over plain HTTP (development only) |
 
 Devices (each extension and each installed app) are listed in the app's *Settings*, where they can be revoked.

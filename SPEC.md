@@ -231,7 +231,7 @@ Two sections, switched in the top bar: **Bookmarks** (bottom navigation: Tabs, G
 
 - `serverSnapshots`: fetch snapshots on the server (7a).
 - `allowPrivateNetworks`: let the server fetch pages and feeds from loopback and private addresses.
-- `postgres`: connection string of the history archive (`postgres://user:pass@host/db?sslmode=disable`); empty = no archive.
+- `postgres`: connection string of the history archive (`postgres://user:pass@host/db?sslmode=disable`, or `host=/var/run/postgresql dbname=capsa sslmode=disable` for the local socket); empty = no archive.
 
 ## 11. Testing
 
