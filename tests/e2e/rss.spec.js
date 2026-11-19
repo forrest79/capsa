@@ -83,17 +83,17 @@ test('add a feed, refresh, add entries to tabs and a group, dismiss with undo', 
   await expect(entries.getByRole('listitem')).toHaveCount(1);
 });
 
-test('entries show preview images; swipe left saves to a group, swipe right dismisses', async ({ page }) => {
+test('entries show preview images; swipe left adds to tabs (or saves to a group, set in Settings), swipe right dismisses', async ({ page }) => {
   const desk = await device();
   const name = unique('swipe');
-  const items = [1, 2].map((i) => ({ title: `Swiped ${i} ${name}`, link: web.page(`${name}-${i}`) }));
+  const items = [1, 2, 3].map((i) => ({ title: `Swiped ${i} ${name}`, link: web.page(`${name}-${i}`) }));
   items[0].image = web.image;
   const feed = unique('feed');
   await desk.ops({ op: 'feed.put', id: feed, url: web.feed(name, items) });
   await login(page, `#/rss/${feed}`);
   await page.getByRole('button', { name: 'Refresh' }).click();
   const rows = main(page).getByRole('list', { name: 'New entries' }).getByRole('listitem');
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
   const row = (i) => rows.filter({ hasText: items[i].title });
   await expect(row(0).locator('img.preview')).toHaveAttribute('src', web.image);
   await expect.poll(() => row(0).locator('img.preview').evaluate((img) => img.naturalWidth)).toBe(1);
@@ -101,13 +101,29 @@ test('entries show preview images; swipe left saves to a group, swipe right dism
 
   // a short swipe does nothing
   await swipe(row(1), 0.2);
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
 
   // swipe right: dismissed, with undo
   await swipe(row(1), 0.6);
-  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveCount(2);
   await expect.poll(async () => (await desk.state()).entries.find((e) => e.url === items[1].link).state).toBe('dismissed');
   await expect(page.locator('.toast', { hasText: 'Dismissed' })).toBeVisible();
+
+  // swipe left by default: added to tabs
+  await swipe(row(2), -0.6);
+  await expect(rows).toHaveCount(1);
+  await expect(page.locator('.toast', { hasText: 'Added to tabs' })).toBeVisible();
+  await expect.poll(async () => (await desk.state()).tabs.some((t) => t.url === items[2].link && !t.closed && t.win === '')).toBe(true);
+
+  // in Settings, swipe left can save to a group instead (kept on this device)
+  await page.goto('/#/settings');
+  const setting = main(page).getByLabel('Swipe left');
+  await expect(setting).toHaveValue('tabs');
+  await setting.selectOption('group');
+  await page.reload();
+  await expect(main(page).getByLabel('Swipe left')).toHaveValue('group');
+  await page.goto(`/#/rss/${feed}`);
+  await expect(rows).toHaveCount(1);
 
   // swipe left: the group picker; cancelling slides the row back
   await swipe(row(0), -0.6);

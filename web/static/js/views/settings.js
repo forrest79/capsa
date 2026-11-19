@@ -1,8 +1,9 @@
-// Settings: devices (revoke), theme, offline copies and storage on this device, logout.
+// Settings: devices (revoke), theme, RSS swipe action, offline copies and storage on this device, logout.
 
 import { confirm, formatSize, h, toast } from '../dom.js';
 import { pages } from '../shared/model.js';
 import { offlineText } from './group.js';
+import { swipeLeft } from './rss.js';
 
 export const settingsView = {
   mount(main, ctx) {
@@ -13,6 +14,7 @@ export const settingsView = {
       h('div', { class: 'toolbar' }, h('h2', {}, 'Settings')),
       h('section', { class: 'card' }, h('h3', {}, 'Devices'), this.devices),
       h('section', { class: 'card' }, h('h3', {}, 'Appearance'), themeSelect()),
+      h('section', { class: 'card' }, h('h3', {}, 'RSS'), swipeSelect()),
       h('section', { class: 'card' }, h('h3', {}, 'This device'), this.offline, this.storage,
         h('button', { onclick: async () => { if (await confirm('Log out', 'Log out and remove the data stored on this device?', 'Log out')) ctx.logout(); } }, 'Log out')),
       h('p', { class: 'muted' }, 'Version ', document.querySelector('meta[name="app-version"]')?.content || ''));
@@ -63,4 +65,13 @@ function themeSelect() {
     h('option', { value: 'dark' }, 'Dark'));
   select.value = window.capsaTheme.get();
   return h('label', {}, 'Theme ', select);
+}
+
+// What a swipe left on an RSS entry does on this device (views/rss.js).
+function swipeSelect() {
+  const select = h('select', { onchange: () => swipeLeft.set(select.value) },
+    h('option', { value: 'tabs' }, 'Add to tabs'),
+    h('option', { value: 'group' }, 'Save to group'));
+  select.value = swipeLeft.get();
+  return h('label', {}, 'Swipe left ', select);
 }

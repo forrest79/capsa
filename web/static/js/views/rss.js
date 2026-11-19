@@ -1,5 +1,5 @@
-// RSS: new entries of the feeds (all, or one feed), refresh, add to tabs / save to a group (or swipe left) /
-// dismiss (or swipe right); recently handled entries at the bottom.
+// RSS: new entries of the feeds (all, or one feed), refresh, add to tabs / save to a group (swipe left does one of
+// them, chosen per device) / dismiss (or swipe right); recently handled entries at the bottom.
 
 import { formatDate, h, icon, swipeRow, toast } from '../dom.js';
 import { doneEntries, feedName, feeds, newEntries, uuid } from '../shared/model.js';
@@ -7,6 +7,28 @@ import { pickGroup } from './pick.js';
 
 let els = null;
 let refreshing = false;
+
+// The action of a swipe left on an entry, chosen per device in Settings: 'tabs' (default) or 'group'.
+export const swipeLeft = {
+  key: 'capsa-rss-swipe',
+
+  get() {
+    try {
+      return localStorage.getItem(this.key) === 'group' ? 'group' : 'tabs';
+    } catch {
+      return 'tabs';
+    }
+  },
+
+  set(action) {
+    try {
+      if (action === 'group') localStorage.setItem(this.key, action);
+      else localStorage.removeItem(this.key);
+    } catch {
+      // Storage not available: the default stays.
+    }
+  },
+};
 
 export const rssView = {
   mount(main, ctx, feedId) {
@@ -73,7 +95,9 @@ function entryRow(ctx, state, e) {
       h('button', { 'aria-label': `Save ${title} to a group`, onclick: () => saveToGroup(ctx, e) }, icon('save'), 'Save'),
       h('button', { 'aria-label': `Dismiss ${title}`, onclick: () => dismiss(ctx, [e]) }, icon('close'), 'Dismiss')));
   swipeRow(row, {
-    left: { label: 'Save', kind: 'accent', run: () => saveToGroup(ctx, e) },
+    left: swipeLeft.get() === 'group'
+      ? { label: 'Save', kind: 'accent', run: () => saveToGroup(ctx, e) }
+      : { label: '+ Tabs', kind: 'accent', run: () => addToTabs(ctx, e) },
     right: { label: 'Dismiss', kind: 'danger', run: () => dismiss(ctx, [e]) },
   });
   return row;
