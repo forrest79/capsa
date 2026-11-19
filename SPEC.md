@@ -41,12 +41,12 @@ Group   { id, name, pos, offline:bool, deleted: null|timestamp, created, updated
 Item    { id, group, url, title, favicon, pos, snapshot: null|{size, captured, source: "extension"|"server"},
           wantSnapshot: null|timestamp, deleted: null|timestamp, created, updated, rev, by }
 Feed    { id, url, name, title, site, pos, fetched: timestamp, error, deleted: null|timestamp, created, updated, rev, by }
-Entry   { id, feed, guid, url, title, summary, published, state: "new"|"added"|"dismissed", created, updated, rev, by }
+Entry   { id, feed, guid, url, title, summary, image, published, state: "new"|"added"|"dismissed", created, updated, rev, by }
 Device  { id, name, kind: "extension"|"pwa", tokenHash, created, lastSeen }
 ```
 
 - `pos` is a float; lists are sorted by `pos`, then `created`.
-- `Feed.name` is set by the user (empty = use `title` from the feed document); `site` is the feed's web page. Entries are created by the server only; `summary` is plain text, at most 500 characters.
+- `Feed.name` is set by the user (empty = use `title` from the feed document); `site` is the feed's web page. Entries are created by the server only; `summary` is plain text, at most 500 characters; `image` is a preview image URL (empty = none).
 - Tombstones (`closed`, `deleted`) are purged after 30 days, and so are the entries of purged feeds and non-new entries older than that which are no longer in their feed's last fetched document (so they never come back as new). The server remembers `purgedRev`; a client asking for changes older than that gets a full reset.
 - Storage: `state.json` (atomic write: temp file + fsync + rename, after every accepted batch) and `snapshots/<itemId>.html`.
 
@@ -169,8 +169,8 @@ Limits: pages behind a login and pages rendered by JavaScript come out incomplet
 
 ## 7b. Feeds
 
-- RSS 2.0, RSS 1.0 (RDF) and Atom, parsed with `encoding/xml` (any charset). Relative links are resolved against the feed URL; entries without an `http(s)` link are skipped. The entry key is `guid` / Atom `id`, or the link.
-- Refresh fetches at most 4 feeds at once. New keys become `new` entries; known ones are left alone (titles are not updated). The feed's `title`, `site`, `fetched` and `error` are updated.
+- RSS 2.0, RSS 1.0 (RDF) and Atom, parsed with `encoding/xml` (any charset). Relative links are resolved against the feed URL; entries without an `http(s)` link are skipped. The entry key is `guid` / Atom `id`, or the link. The preview image is the first of: `media:thumbnail`, an image `media:content` (also in `media:group`), an image enclosure, `itunes:image`, the first `<img>` of the content (tracking pixels and `data:` skipped, relative to the entry link).
+- Refresh fetches at most 4 feeds at once. New keys become `new` entries; known ones are left alone (titles are not updated), except that an entry without an image gets one. The feed's `title`, `site`, `fetched` and `error` are updated.
 - Fetching is only done on request (*Refresh* in the PWA, and right after a feed is added).
 
 ## 7c. History archive (optional PostgreSQL)
@@ -183,7 +183,7 @@ With `postgres` set in the config:
 
 ## 8. PWA (phone)
 
-Installable (manifest, service worker, HTTPS), light/dark theme following the system, usable on desktop as well.
+Installable (manifest, service worker, HTTPS), light/dark theme following the system by default, or chosen per device in Settings (System / Light / Dark), usable on desktop as well.
 
 ### Screens
 
@@ -193,7 +193,7 @@ Two sections, switched in the top bar: **Bookmarks** (bottom navigation: Tabs, G
 - **Groups**: list with item count and offline state (✓ all downloaded / n of m / capturing). The group view shows its items: tapping opens online, 📄 opens the snapshot. Item actions: move to tabs (it appears on the desktop), remove, capture again. Group actions: rename, delete, *Available offline* toggle, *Open all as tabs* (sends all items to the session).
 - **Reader**: the snapshot in a sandboxed iframe (`sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"`) with a top bar (back, title, open original). `allow-same-origin` is needed only so the service worker can answer the request offline (Chrome bypasses service workers for opaque-origin frames); scripts never run (no `allow-scripts`) and the response's CSP `sandbox` makes the document's origin opaque.
 - **History**: search field and kind filter (tabs, pages in groups, groups, feeds, entries); each result shows its title, URL, kind, state (open / closed / deleted, or the group) and the time of its last change. Tapping opens the URL; ⋮ offers *Send to tabs*, *Save to group*, copy link. Online only; more results load at the bottom.
-- **RSS · New**: new entries of all feeds, newest first, filterable by feed (feed chips with counts). Each row: title, feed name, date, summary (two lines). Tapping opens the link. Buttons: **+ Tabs** (adds a tab, entry → `added`), **Save to group ▸** (entry → `added`), **✕** (dismiss, with *Undo*). Toolbar: **Refresh** (online only, shows the number of new entries and errors), **Dismiss all** (the shown entries, with *Undo*). *Done* at the bottom lists the last 100 added or dismissed entries (can be set back to new).
+- **RSS · New**: new entries of all feeds, newest first, filterable by feed (feed chips with counts). Each row: title, feed name, date, summary (two lines), preview image (when the feed has one; hidden when it does not load). Tapping opens the link. Large buttons below: **+ Tabs** (adds a tab, entry → `added`), **Save** (to a group, entry → `added`), **✕ Dismiss** (with *Undo*). Swipe left = *Save* (the row slides back when the group picker is cancelled), swipe right = *Dismiss*. Toolbar: **Refresh** (online only, shows the number of new entries and errors), **Dismiss all** (the shown entries, with *Undo*). *Done* at the bottom lists the last 100 added or dismissed entries (can be set back to new).
 - **RSS · Feeds**: list (name, site, number of new entries, last fetch, error), **Add feed** (URL, optional name; refreshed at once), rename, delete, **Import OPML** (a file; feeds whose URL is already present are skipped).
 - **Settings**: devices (revoke), storage used on the phone, logout.
 - **Share target** (`share_target` in the manifest): sharing a page from Chrome opens a small sheet: *Add to tabs* (default) or *Save to group ▸*. The URL is taken from `url`, or extracted from `text` (Android Chrome often puts it there).

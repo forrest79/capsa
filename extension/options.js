@@ -29,6 +29,21 @@ function defaultDeviceName() {
   return `Chrome on ${platform.replace(/^Win.*/, 'Windows').replace(/^Mac.*/, 'macOS').replace(/^Linux.*/, 'Linux') || 'desktop'}`;
 }
 
+// Eye button next to a password input: shows or hides the typed password.
+function passwordReveal(form) {
+  const input = form.password;
+  const button = form.querySelector('.reveal');
+  const set = (shown) => {
+    input.type = shown ? 'text' : 'password';
+    button.setAttribute('aria-pressed', String(shown));
+    button.title = shown ? 'Hide password' : 'Show password';
+  };
+  button.addEventListener('click', () => { set(input.type === 'password'); input.focus(); });
+  return () => set(false);
+}
+
+const hidePassword = passwordReveal($('login-form'));
+
 $('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
@@ -36,6 +51,7 @@ $('login-form').addEventListener('submit', async (e) => {
   try {
     await send({ type: 'login', server: f.server.value, username: f.username.value, password: f.password.value, deviceName: f.deviceName.value });
     f.password.value = '';
+    hidePassword();
     render();
   } catch (err) {
     $('login-error').textContent = err.message;

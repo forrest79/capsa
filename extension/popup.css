@@ -47,3 +47,9 @@ label.check { display: flex; gap: 0.4rem; align-items: center; cursor: pointer; 
 .options label { display: grid; gap: 0.2rem; }
 .options label.check { display: flex; }
 .options section { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 1rem; padding: 1rem; }
+.password { position: relative; }
+.password input { padding-right: 2.2rem; }
+.password .reveal { position: absolute; right: 2px; bottom: 2px; height: 27px; width: 30px; padding: 0; display: grid; place-items: center; background: none; border: none; color: var(--muted); }
+.password .reveal:hover { color: var(--fg); background: var(--bg-soft); }
+.password .reveal svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.password .reveal[aria-pressed="false"] .eye-off, .password .reveal[aria-pressed="true"] .eye { display: none; }

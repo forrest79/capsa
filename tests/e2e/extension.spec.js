@@ -55,6 +55,8 @@ async function connect(context, sw) {
   await page.getByLabel('Server URL').fill(BASE);
   await page.getByLabel('Username').fill('test');
   await page.getByLabel('Password').fill('secret');
+  await page.getByRole('button', { name: 'Show password' }).click();
+  await expect(page.getByLabel('Password')).toHaveAttribute('type', 'text');
   await page.getByLabel('Device name').fill(unique('Chrome'));
   await page.getByRole('button', { name: 'Connect' }).click();
   await expect(page.getByText('Connected')).toBeVisible();

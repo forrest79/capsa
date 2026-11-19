@@ -285,7 +285,7 @@ func (s *Server) fetchFeed(ctx context.Context, src store.FeedSource) store.Fetc
 	}
 	res.Title, res.Site = f.Title, f.Site
 	for _, e := range f.Entries {
-		res.Entries = append(res.Entries, store.FetchedEntry{Key: e.Key, URL: e.URL, Title: e.Title, Summary: e.Summary, Published: e.Published})
+		res.Entries = append(res.Entries, store.FetchedEntry{Key: e.Key, URL: e.URL, Title: e.Title, Summary: e.Summary, Image: e.Image, Published: e.Published})
 	}
 	return res
 }

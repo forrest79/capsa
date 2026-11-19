@@ -442,6 +442,42 @@ func TestFeeds(t *testing.T) {
 	}
 }
 
+func TestEntryImages(t *testing.T) {
+	s, _ := open(t, t.TempDir())
+	apply(t, s, Op{Op: "feed.put", ID: "f", URL: ptr("https://blog.cz/rss")})
+	fetched := func(entries ...FetchedEntry) int64 {
+		rev, _, err := s.FeedsFetched([]FetchResult{{Feed: "f", URL: "https://blog.cz/rss", Entries: entries}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rev
+	}
+	image := func(key string) string {
+		for _, e := range s.entries {
+			if e.Key == key {
+				return e.Image
+			}
+		}
+		t.Fatalf("no entry %s", key)
+		return ""
+	}
+	fetched(FetchedEntry{Key: "1", URL: "https://blog.cz/1", Image: "https://blog.cz/1.jpg"},
+		FetchedEntry{Key: "2", URL: "https://blog.cz/2"},
+		FetchedEntry{Key: "3", URL: "https://blog.cz/3", Image: "javascript:x"})
+	if image("1") != "https://blog.cz/1.jpg" || image("2") != "" || image("3") != "" {
+		t.Errorf("images = %q %q %q", image("1"), image("2"), image("3"))
+	}
+	// a known entry without an image gets one; an image is never replaced
+	rev := fetched(FetchedEntry{Key: "1", URL: "https://blog.cz/1", Image: "https://blog.cz/new.jpg"},
+		FetchedEntry{Key: "2", URL: "https://blog.cz/2", Image: "https://blog.cz/2.jpg"})
+	if image("1") != "https://blog.cz/1.jpg" || image("2") != "https://blog.cz/2.jpg" {
+		t.Errorf("images = %q %q", image("1"), image("2"))
+	}
+	if c := s.Changes(rev - 1); len(c.Entries) != 1 || c.Entries[0].Key != "2" {
+		t.Errorf("changes = %+v", c.Entries)
+	}
+}
+
 func TestJournal(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := open(t, dir)

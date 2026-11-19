@@ -141,6 +141,8 @@ function render() {
   }
 }
 
+const hidePassword = passwordReveal(document.getElementById('login-form'));
+
 function showLogin() {
   document.getElementById('nav').hidden = true;
   document.getElementById('areas').hidden = true;
@@ -162,11 +164,25 @@ function showLogin() {
       return;
     }
     form.password.value = '';
+    hidePassword();
     await ctx.storage.set('loggedIn', true);
     await loadFeatures(await client.request('GET', '/api/status').catch(() => null));
     await start();
   };
   form.username.focus();
+}
+
+// Eye button next to a password input: shows or hides the typed password.
+function passwordReveal(form) {
+  const input = form.password;
+  const button = form.querySelector('.reveal');
+  const set = (shown) => {
+    input.type = shown ? 'text' : 'password';
+    button.setAttribute('aria-pressed', String(shown));
+    button.title = shown ? 'Hide password' : 'Show password';
+  };
+  button.addEventListener('click', () => { set(input.type === 'password'); input.focus(); });
+  return () => set(false);
 }
 
 async function logout(callServer = true) {

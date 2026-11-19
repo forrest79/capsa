@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -38,6 +39,7 @@ type Entry struct {
 	URL       string
 	Title     string
 	Summary   string // plain text
+	Image     string // preview image URL; "" = none
 	Published int64  // unix ms; 0 = unknown
 }
 
@@ -67,23 +69,41 @@ type document struct {
 type link struct {
 	Href string `xml:"href,attr"`
 	Rel  string `xml:"rel,attr"`
+	Type string `xml:"type,attr"`
 	Text string `xml:",chardata"`
 }
 
+// mediaElement is a media:content / media:thumbnail / enclosure / itunes:image element; Atom <content> also matches
+// media:content by its local name, so its text is here too.
+type mediaElement struct {
+	URL    string `xml:"url,attr"`
+	Href   string `xml:"href,attr"` // itunes:image
+	Type   string `xml:"type,attr"`
+	Medium string `xml:"medium,attr"`
+	Text   string `xml:",chardata"`
+}
+
 type entry struct {
-	Title       string `xml:"title"`
-	Links       []link `xml:"link"`
-	GUID        string `xml:"guid"`
-	ID          string `xml:"id"`
-	About       string `xml:"about,attr"` // RSS 1.0 rdf:about
-	Description string `xml:"description"`
-	Summary     string `xml:"summary"`
-	Content     string `xml:"content"`
-	Encoded     string `xml:"encoded"` // content:encoded
-	PubDate     string `xml:"pubDate"`
-	Published   string `xml:"published"`
-	Updated     string `xml:"updated"`
-	Date        string `xml:"date"` // dc:date
+	Title       string         `xml:"title"`
+	Links       []link         `xml:"link"`
+	GUID        string         `xml:"guid"`
+	ID          string         `xml:"id"`
+	About       string         `xml:"about,attr"` // RSS 1.0 rdf:about
+	Description string         `xml:"description"`
+	Summary     string         `xml:"summary"`
+	Contents    []mediaElement `xml:"content"` // Atom content, or media:content
+	Encoded     string         `xml:"encoded"` // content:encoded
+	Thumbnails  []mediaElement `xml:"thumbnail"`
+	Groups      []struct {
+		Contents   []mediaElement `xml:"content"`
+		Thumbnails []mediaElement `xml:"thumbnail"`
+	} `xml:"group"` // media:group
+	Enclosures []mediaElement `xml:"enclosure"`
+	Images     []mediaElement `xml:"image"` // itunes:image
+	PubDate    string         `xml:"pubDate"`
+	Published  string         `xml:"published"`
+	Updated    string         `xml:"updated"`
+	Date       string         `xml:"date"` // dc:date
 }
 
 // Parse parses a feed document located at base (relative links are resolved against it).
@@ -119,10 +139,14 @@ func Parse(body []byte, base *url.URL) (*Feed, error) {
 	f.Title = strings.TrimSpace(f.Title)
 	f.Site = resolve(base, f.Site)
 	for _, it := range items {
+		content := ""
+		for _, c := range it.Contents {
+			content = first(content, c.Text)
+		}
 		e := Entry{
 			URL:       resolve(base, siteLink(it.Links)),
 			Title:     PlainText(it.Title, 1000),
-			Summary:   PlainText(first(it.Description, it.Summary, it.Content, it.Encoded), MaxSummary),
+			Summary:   PlainText(first(it.Description, it.Summary, content, it.Encoded), MaxSummary),
 			Published: parseTime(first(it.PubDate, it.Published, it.Date, it.Updated)),
 		}
 		if e.URL == "" {
@@ -136,9 +160,104 @@ func Parse(body []byte, base *url.URL) (*Feed, error) {
 		if e.Title == "" {
 			e.Title = e.URL
 		}
+		e.Image = image(base, e.URL, it, content)
 		f.Entries = append(f.Entries, e)
 	}
 	return f, nil
+}
+
+// image returns the entry's preview image: a media:thumbnail, image media:content or enclosure, itunes:image,
+// or the first image in its HTML (relative to the entry's link).
+func image(base *url.URL, entryURL string, it entry, content string) string {
+	thumbnails, media := it.Thumbnails, slices.Concat(it.Contents, it.Enclosures)
+	for _, g := range it.Groups {
+		thumbnails, media = slices.Concat(thumbnails, g.Thumbnails), slices.Concat(media, g.Contents)
+	}
+	for _, l := range it.Links {
+		if l.Rel == "enclosure" {
+			media = append(media, mediaElement{URL: l.Href, Type: l.Type})
+		}
+	}
+	var urls []string
+	for _, m := range thumbnails {
+		urls = append(urls, m.URL)
+	}
+	for _, m := range media {
+		if isImage(m) {
+			urls = append(urls, m.URL)
+		}
+	}
+	for _, m := range it.Images {
+		urls = append(urls, first(m.Href, m.Text))
+	}
+	for _, u := range urls {
+		if u = resolve(base, u); u != "" {
+			return u
+		}
+	}
+	if u, err := url.Parse(entryURL); err == nil {
+		base = u
+	}
+	for _, fragment := range []string{it.Encoded, content, it.Description, it.Summary} {
+		if u := resolve(base, firstImg(fragment)); u != "" {
+			return u
+		}
+	}
+	return ""
+}
+
+// isImage: media declared as an image by its medium or type, or else by the file extension.
+func isImage(m mediaElement) bool {
+	if m.Medium != "" {
+		return m.Medium == "image"
+	}
+	if m.Type != "" {
+		return strings.HasPrefix(m.Type, "image/")
+	}
+	path := strings.ToLower(m.URL)
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	for _, ext := range []string{".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"} {
+		if strings.HasSuffix(path, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+// firstImg returns the src of the first <img> of an HTML fragment that is not a tracking pixel.
+func firstImg(fragment string) string {
+	z := html.NewTokenizer(strings.NewReader(fragment))
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			return ""
+		}
+		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
+			continue
+		}
+		if name, _ := z.TagName(); string(name) != "img" {
+			continue
+		}
+		var src string
+		pixel := false
+		for {
+			key, val, more := z.TagAttr()
+			switch string(key) {
+			case "src":
+				src = string(val)
+			case "width", "height":
+				pixel = pixel || strings.TrimSpace(string(val)) == "1"
+			}
+			if !more {
+				break
+			}
+		}
+		if src != "" && !pixel && !strings.HasPrefix(src, "data:") {
+			return src
+		}
+	}
 }
 
 // siteLink returns the alternate (or first) link: Atom href attributes, or RSS element text.

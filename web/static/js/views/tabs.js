@@ -1,7 +1,7 @@
 // The synchronized open tabs: sections per desktop window, filter, close (swipe or ×, with undo),
 // select mode (close / save to group), add a URL, recently closed.
 
-import { choose, favicon, h, openUrl, prompt, toast } from '../dom.js';
+import { choose, favicon, h, openUrl, prompt, swipeRow, toast } from '../dom.js';
 import { domain, isSyncableUrl, recentlyClosed, tabSections, uuid } from '../shared/model.js';
 import { pickGroup, saveOps } from './pick.js';
 
@@ -70,7 +70,10 @@ function tabRow(ctx, t) {
     main,
     !selecting && h('button', { class: 'icon', 'aria-label': `More actions for ${t.title || t.url}`, title: 'More', onclick: () => tabMenu(ctx, t) }, '⋮'),
     !selecting && h('button', { class: 'icon', 'aria-label': `Close ${t.title || t.url}`, title: 'Close', onclick: () => closeTabs(ctx, [t.id]) }, '✕'));
-  if (!selecting) swipeToClose(row, () => closeTabs(ctx, [t.id]));
+  if (!selecting) {
+    const close = { label: 'Close', kind: 'danger', run: () => closeTabs(ctx, [t.id]) };
+    swipeRow(row, { left: close, right: close });
+  }
   return row;
 }
 
@@ -138,40 +141,4 @@ async function addUrl(ctx) {
     return;
   }
   await ctx.enqueue({ op: 'tab.put', id: uuid(), url, title: domain(url), win: '' });
-}
-
-// Horizontal swipe of a row: past a third of its width it is closed.
-function swipeToClose(row, onClose) {
-  let start = null;
-  let suppressClick = 0; // the click that follows a swipe must not open the page
-  row.addEventListener('click', (e) => {
-    if (Date.now() < suppressClick) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-  }, { capture: true });
-  row.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch') return;
-    start = { x: e.clientX, y: e.clientY, dx: 0, active: false };
-  });
-  row.addEventListener('pointermove', (e) => {
-    if (!start) return;
-    start.dx = e.clientX - start.x;
-    if (!start.active && Math.abs(start.dx) > 12 && Math.abs(start.dx) > Math.abs(e.clientY - start.y)) start.active = true;
-    if (start.active) row.style.transform = `translateX(${start.dx}px)`;
-  });
-  const end = () => {
-    if (!start) return;
-    const { dx, active } = start;
-    start = null;
-    if (active) suppressClick = Date.now() + 500;
-    if (active && Math.abs(dx) > row.offsetWidth / 3) {
-      row.style.transform = `translateX(${Math.sign(dx) * row.offsetWidth}px)`;
-      onClose();
-    } else {
-      row.style.transform = '';
-    }
-  };
-  row.addEventListener('pointerup', end);
-  row.addEventListener('pointercancel', end);
 }

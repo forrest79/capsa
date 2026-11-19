@@ -22,6 +22,7 @@ const SHELL = [
   '/js/opml.js',
   '/js/shared/model.js',
   '/js/shared/sync.js',
+  '/js/theme.js',
   '/js/views/group.js',
   '/js/views/feeds.js',
   '/js/views/groups.js',

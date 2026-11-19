@@ -1,7 +1,7 @@
-// RSS: new entries of the feeds (all, or one feed), refresh, add to tabs / save to a group / dismiss;
-// recently handled entries at the bottom.
+// RSS: new entries of the feeds (all, or one feed), refresh, add to tabs / save to a group (or swipe left) /
+// dismiss (or swipe right); recently handled entries at the bottom.
 
-import { formatDate, h, toast } from '../dom.js';
+import { formatDate, h, icon, swipeRow, toast } from '../dom.js';
 import { doneEntries, feedName, feeds, newEntries, uuid } from '../shared/model.js';
 import { pickGroup } from './pick.js';
 
@@ -61,16 +61,29 @@ function chip(href, label, n, active) {
 function entryRow(ctx, state, e) {
   const title = e.title || e.url;
   const feed = state.feeds[e.feed];
-  return h('li', { class: 'row entry', 'data-id': e.id },
+  const row = h('li', { class: 'row entry', 'data-id': e.id },
     h('a', { class: 'main', href: e.url, target: '_blank', rel: 'noopener' },
       h('span', { class: 'text' },
         h('span', { class: 'title' }, title),
         h('span', { class: 'sub' }, [feed ? feedName(feed) : '', formatDate(e.published || e.created)].filter(Boolean).join(' · ')),
-        e.summary && h('span', { class: 'summary' }, e.summary))),
-    h('div', { class: 'actions' },
-      h('button', { class: 'icon', 'aria-label': `Add ${title} to tabs`, title: 'Add to tabs', onclick: () => addToTabs(ctx, e) }, '+'),
-      h('button', { class: 'icon', 'aria-label': `Save ${title} to a group`, title: 'Save to group', onclick: () => saveToGroup(ctx, e) }, '⤓'),
-      h('button', { class: 'icon', 'aria-label': `Dismiss ${title}`, title: 'Dismiss', onclick: () => dismiss(ctx, [e]) }, '✕')));
+        e.summary && h('span', { class: 'summary' }, e.summary)),
+      e.image && preview(e.image)),
+    h('div', { class: 'entry-actions' },
+      h('button', { 'aria-label': `Add ${title} to tabs`, onclick: () => addToTabs(ctx, e) }, icon('plus'), 'Tabs'),
+      h('button', { 'aria-label': `Save ${title} to a group`, onclick: () => saveToGroup(ctx, e) }, icon('save'), 'Save'),
+      h('button', { 'aria-label': `Dismiss ${title}`, onclick: () => dismiss(ctx, [e]) }, icon('close'), 'Dismiss')));
+  swipeRow(row, {
+    left: { label: 'Save', kind: 'accent', run: () => saveToGroup(ctx, e) },
+    right: { label: 'Dismiss', kind: 'danger', run: () => dismiss(ctx, [e]) },
+  });
+  return row;
+}
+
+// The entry's preview image, removed when it does not load (offline, or gone).
+function preview(src) {
+  const img = h('img', { class: 'preview', src, alt: '', loading: 'lazy', decoding: 'async', referrerPolicy: 'no-referrer' });
+  img.addEventListener('error', () => img.remove(), { once: true });
+  return img;
 }
 
 function doneRow(ctx, state, e) {
@@ -93,10 +106,11 @@ async function addToTabs(ctx, e) {
 
 async function saveToGroup(ctx, e) {
   const picked = await pickGroup(ctx);
-  if (!picked) return;
+  if (!picked) return false;
   const id = uuid();
   await ctx.enqueue({ op: 'item.put', id, group: picked.group, url: e.url, title: e.title }, ...stateOps([e], 'added'));
   toast('Saved', { action: { label: 'Undo', run: () => ctx.enqueue({ op: 'item.delete', id }, ...stateOps([e], 'new')) } });
+  return true;
 }
 
 async function dismiss(ctx, entries) {

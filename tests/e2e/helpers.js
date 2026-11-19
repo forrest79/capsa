@@ -62,10 +62,28 @@ export function mhtml(body) {
     `<html><head><title>Saved</title></head><body>${body}</body></html>\r\n--b--\r\n`;
 }
 
+// Horizontal touch swipe over an element, by a fraction of its width (negative = to the left).
+export async function swipe(locator, fraction) {
+  await locator.evaluate((el, f) => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    const send = (type, cx) => el.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', clientX: cx, clientY: y, bubbles: true }));
+    send('pointerdown', x);
+    send('pointermove', x + (f * r.width) / 2);
+    send('pointermove', x + f * r.width);
+    send('pointerup', x + f * r.width);
+  }, fraction);
+}
+
+// 1×1 PNG.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
 // A web server with test pages (reachable by the Capsa server: the test config allows private networks).
-// /page/{name}: an HTML page with a stylesheet; /feed/{name}.xml: an RSS feed with the given items.
+// /page/{name}: an HTML page with a stylesheet; /feed/{name}.xml: an RSS feed with the given items;
+// /image.png: an image.
 export async function pages() {
-  const feeds = new Map(); // name → [{title, link}]
+  const feeds = new Map(); // name → [{title, link, image?}]
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     const [, kind, name = ''] = url.pathname.split('/');
@@ -73,6 +91,9 @@ export async function pages() {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(`<html><head><title>Page ${name}</title><link rel="stylesheet" href="/style.css"></head>` +
         `<body><h1>Content of ${name}</h1><script>document.body.innerHTML = 'scripted'</script></body></html>`);
+    } else if (kind === 'image.png') {
+      res.setHeader('Content-Type', 'image/png');
+      res.end(PNG);
     } else if (kind === 'style.css') {
       res.setHeader('Content-Type', 'text/css');
       res.end('h1 { color: rgb(200, 0, 0) }');
@@ -80,7 +101,8 @@ export async function pages() {
       const items = feeds.get(name.replace(/\.xml$/, ''));
       res.setHeader('Content-Type', 'application/rss+xml');
       res.end(`<?xml version="1.0"?><rss version="2.0"><channel><title>Feed ${name}</title><link>${base}/</link>` +
-        items.map((it) => `<item><title>${it.title}</title><link>${it.link}</link><description>About ${it.title}</description></item>`).join('') +
+        items.map((it) => `<item><title>${it.title}</title><link>${it.link}</link><description>About ${it.title}</description>` +
+          (it.image ? `<enclosure url="${it.image}" type="image/png"/>` : '') + '</item>').join('') +
         '</channel></rss>');
     } else {
       res.statusCode = 404;
@@ -92,6 +114,7 @@ export async function pages() {
   return {
     base,
     page: (name) => `${base}/page/${name}`,
+    image: `${base}/image.png`,
     feed: (name, items) => { feeds.set(name, items); return `${base}/feed/${name}.xml`; },
     close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }), // browsers keep connections open
   };

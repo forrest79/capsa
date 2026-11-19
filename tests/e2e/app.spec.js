@@ -18,6 +18,19 @@ test('wrong password', async ({ page }) => {
   await expect(page.getByRole('alert')).toHaveText('invalid username or password');
 });
 
+test('eye button shows and hides the typed password', async ({ page }) => {
+  await page.goto('/');
+  const password = page.getByLabel('Password');
+  await password.fill('secret');
+  await expect(password).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Show password' }).click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await expect(password).toHaveValue('secret');
+  await expect(password).toBeFocused();
+  await page.getByRole('button', { name: 'Hide password' }).click();
+  await expect(password).toHaveAttribute('type', 'password');
+});
+
 test('share target: add to tabs, or save to a group', async ({ page }) => {
   const desk = await device();
   await login(page);
@@ -39,6 +52,27 @@ test('share target: add to tabs, or save to a group', async ({ page }) => {
 
   await page.goto('/share?text=nothing');
   await expect(main(page).getByText('Nothing to add')).toBeVisible();
+});
+
+test('settings: theme follows the system or is chosen per device', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await login(page, '#/settings');
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const theme = main(page).getByLabel('Theme');
+  await expect(theme).toHaveValue('system');
+  expect(await bg()).toBe('rgb(21, 24, 29)');
+
+  await theme.selectOption('light');
+  expect(await bg()).toBe('rgb(255, 255, 255)');
+  await page.reload();
+  await expect(main(page).getByLabel('Theme')).toHaveValue('light');
+  expect(await bg()).toBe('rgb(255, 255, 255)');
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await main(page).getByLabel('Theme').selectOption('dark');
+  expect(await bg()).toBe('rgb(21, 24, 29)');
+  await main(page).getByLabel('Theme').selectOption('system');
+  expect(await bg()).toBe('rgb(255, 255, 255)');
 });
 
 test('settings: devices, revoke, logout', async ({ page }) => {

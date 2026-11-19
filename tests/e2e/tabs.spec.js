@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { device, login, main, unique } from './helpers.js';
+import { device, login, main, swipe, unique } from './helpers.js';
 
 test('tabs from the desktop appear by window and live', async ({ page }) => {
   const desk = await device();
@@ -20,6 +20,23 @@ test('tabs from the desktop appear by window and live', async ({ page }) => {
   await expect(section.getByRole('link', { name: new RegExp(`Title ${b}`) })).toBeVisible();
   await desk.ops({ op: 'tab.close', id: b });
   await expect(section.getByRole('link', { name: new RegExp(`Title ${b}`) })).toHaveCount(0);
+});
+
+test('swipe a tab either way to close it', async ({ page }) => {
+  const desk = await device();
+  const [a, b] = [unique('a'), unique('b')];
+  await desk.ops({ op: 'tab.put', id: a, url: `https://${a}.example/`, title: `Swipe ${a}` },
+    { op: 'tab.put', id: b, url: `https://${b}.example/`, title: `Swipe ${b}` });
+  await login(page);
+  const row = (id) => main(page).locator(`li[data-id="${id}"]`);
+  // a swipe on a row that is just being rendered again does nothing: swipe until the row is gone
+  const swipeAway = (id, fraction) => expect(async () => {
+    await swipe(row(id), fraction);
+    await expect(row(id)).toHaveCount(0, { timeout: 500 });
+  }).toPass();
+  await swipeAway(a, 0.6);
+  await swipeAway(b, -0.6);
+  await expect.poll(async () => (await desk.state()).tabs.filter((t) => (t.id === a || t.id === b) && t.closed).length).toBe(2);
 });
 
 test('close a tab, undo, recently closed, restore', async ({ page }) => {

@@ -1,4 +1,4 @@
-// Settings: devices (revoke), storage on this device, logout.
+// Settings: devices (revoke), theme, storage on this device, logout.
 
 import { confirm, formatSize, h, toast } from '../dom.js';
 
@@ -9,6 +9,7 @@ export const settingsView = {
     main.append(
       h('div', { class: 'toolbar' }, h('h2', {}, 'Settings')),
       h('section', { class: 'card' }, h('h3', {}, 'Devices'), this.devices),
+      h('section', { class: 'card' }, h('h3', {}, 'Appearance'), themeSelect()),
       h('section', { class: 'card' }, h('h3', {}, 'This device'), this.storage,
         h('button', { onclick: async () => { if (await confirm('Log out', 'Log out and remove the data stored on this device?', 'Log out')) ctx.logout(); } }, 'Log out')),
       h('p', { class: 'muted' }, 'Version ', document.querySelector('meta[name="app-version"]')?.content || ''));
@@ -48,3 +49,13 @@ export const settingsView = {
       } }, 'Revoke')))));
   },
 };
+
+// Theme of this device (js/theme.js): System follows the device's light/dark setting.
+function themeSelect() {
+  const select = h('select', { onchange: () => window.capsaTheme.set(select.value) },
+    h('option', { value: 'system' }, 'System'),
+    h('option', { value: 'light' }, 'Light'),
+    h('option', { value: 'dark' }, 'Dark'));
+  select.value = window.capsaTheme.get();
+  return h('label', {}, 'Theme ', select);
+}

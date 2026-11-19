@@ -106,6 +106,62 @@ func TestAtom(t *testing.T) {
 	}
 }
 
+func TestImages(t *testing.T) {
+	f := parse(t, `<?xml version="1.0"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+<channel><title>Images</title>
+	<item><link>https://x.example/thumb</link>
+		<media:content url="https://cdn.example/video.mp4" type="video/mp4"/>
+		<media:thumbnail url="/t.jpg"/></item>
+	<item><link>https://x.example/content</link>
+		<media:content url="https://cdn.example/clip.mp4"/>
+		<media:content url="https://cdn.example/big" medium="image"/></item>
+	<item><link>https://x.example/group</link>
+		<media:group><media:content url="https://cdn.example/g.webp?w=600"/></media:group></item>
+	<item><link>https://x.example/enclosure</link>
+		<enclosure url="https://cdn.example/audio.mp3" type="audio/mpeg"/>
+		<enclosure url="https://cdn.example/e.png" type="image/png"/></item>
+	<item><link>https://x.example/itunes</link><itunes:image href="https://cdn.example/cover.jpg"/></item>
+	<item><link>https://x.example/posts/html</link>
+		<description><![CDATA[<img src="https://track.example/p.gif" width="1" height="1"><img src="data:image/png;base64,x"><p><img src="img/a.jpg" alt=""></p>]]></description></item>
+	<item><link>https://x.example/encoded</link><description>&lt;img src="https://cdn.example/d.jpg"&gt;</description>
+		<content:encoded><![CDATA[<img src="https://cdn.example/c.jpg">]]></content:encoded></item>
+	<item><link>https://x.example/none</link><description>No image &lt;img src="javascript:x"&gt;</description></item>
+</channel></rss>`)
+	want := []string{
+		"https://blog.example.com/t.jpg",
+		"https://cdn.example/big",
+		"https://cdn.example/g.webp?w=600",
+		"https://cdn.example/e.png",
+		"https://cdn.example/cover.jpg",
+		"https://x.example/posts/img/a.jpg",
+		"https://cdn.example/c.jpg",
+		"",
+	}
+	if len(f.Entries) != len(want) {
+		t.Fatalf("entries = %+v", f.Entries)
+	}
+	for i, w := range want {
+		if f.Entries[i].Image != w {
+			t.Errorf("%s: image = %q, want %q", f.Entries[i].URL, f.Entries[i].Image, w)
+		}
+	}
+
+	atom := parse(t, `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
+	<entry><id>1</id><link href="https://a.example/1"/><link rel="enclosure" type="image/jpeg" href="https://cdn.example/a.jpg"/>
+		<content type="html">&lt;p&gt;Text&lt;/p&gt;</content></entry>
+	<entry><id>2</id><link href="https://a.example/2"/><content type="html">&lt;img src="/i.png"&gt;</content>
+		<media:content url="https://cdn.example/v.mp4" medium="video"/></entry>
+</feed>`)
+	if e := atom.Entries[0]; e.Image != "https://cdn.example/a.jpg" || e.Summary != "Text" {
+		t.Errorf("atom entry 1 = %+v", e)
+	}
+	if e := atom.Entries[1]; e.Image != "https://a.example/i.png" {
+		t.Errorf("atom entry 2 = %+v", e)
+	}
+}
+
 func TestRSS1(t *testing.T) {
 	f := parse(t, `<?xml version="1.0" encoding="ISO-8859-2"?>
 <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/">

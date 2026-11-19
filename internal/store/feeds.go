@@ -31,6 +31,7 @@ type Entry struct {
 	URL       string `json:"url"`
 	Title     string `json:"title"`
 	Summary   string `json:"summary"`
+	Image     string `json:"image"`     // preview image URL; "" = none
 	Published int64  `json:"published"` // 0 = unknown
 	State     string `json:"state"`     // EntryNew, EntryAdded or EntryDismissed
 	Created   int64  `json:"created"`
@@ -111,6 +112,7 @@ type FetchedEntry struct {
 	URL       string
 	Title     string
 	Summary   string
+	Image     string
 	Published int64
 }
 
@@ -124,16 +126,16 @@ type FetchResult struct {
 	Err     error
 }
 
-// FeedsFetched records fetched feeds in one revision: new entries are added (state "new"), the feeds' title,
-// site, fetch time and error are updated. Results for feeds deleted (or moved to another URL) meanwhile are ignored.
+// FeedsFetched records fetched feeds in one revision: new entries are added (state "new"), known entries
+// without a preview image get one, the feeds' title, site, fetch time and error are updated. Results for feeds deleted (or moved to another URL) meanwhile are ignored.
 // It returns the revision and the number of new entries.
 func (s *Store) FeedsFetched(results []FetchResult) (rev int64, added int, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a := applier{s: s, rev: s.rev + 1, now: s.nowMs(), by: ServerDevice}
-	known := map[string]bool{} // feed id + key
+	known := map[string]*Entry{} // feed id + key
 	for _, e := range s.entries {
-		known[e.Feed+"\n"+e.Key] = true
+		known[e.Feed+"\n"+e.Key] = e
 	}
 	for _, r := range results {
 		f := s.feeds[r.Feed]
@@ -159,15 +161,25 @@ func (s *Store) FeedsFetched(results []FetchResult) (rev int64, added int, err e
 				continue
 			}
 			keys = append(keys, key)
-			if known[f.ID+"\n"+key] || taken >= maxFetchEntries {
+			image := ""
+			if validURL(fe.Image) {
+				image = fe.Image
+			}
+			if e := known[f.ID+"\n"+key]; e != nil {
+				if e.Image == "" && image != "" { // entries from before images were kept
+					e.Image, e.Updated, e.Rev, e.By = image, a.now, a.rev, a.by
+				}
 				continue
 			}
-			e := &Entry{ID: rand.Text()[:16], Feed: f.ID, Key: key, URL: fe.URL, Published: fe.Published, State: EntryNew,
+			if taken >= maxFetchEntries {
+				continue
+			}
+			e := &Entry{ID: rand.Text()[:16], Feed: f.ID, Key: key, URL: fe.URL, Image: image, Published: fe.Published, State: EntryNew,
 				Created: a.now, Updated: a.now, Rev: a.rev, By: a.by}
 			setString(&e.Title, &fe.Title, maxTitle)
 			setString(&e.Summary, &fe.Summary, maxSummary)
 			s.entries[e.ID] = e
-			known[f.ID+"\n"+key] = true
+			known[f.ID+"\n"+key] = e
 			taken++
 		}
 		s.feedKeys[f.ID] = keys

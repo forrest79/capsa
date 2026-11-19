@@ -80,6 +80,76 @@ export function favicon(rec) {
   return img;
 }
 
+const ICONS = {
+  plus: 'M12 5v14M5 12h14',
+  save: 'M6 3h12v18l-6-4-6 4z',
+  close: 'M6 6l12 12M18 6 6 18',
+};
+
+// A stroked 24×24 icon (ICONS), decorative: the button around it carries the name.
+export function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'icon');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+// Horizontal touch swipe of a row: past a third of its width it slides out and the action of that direction runs
+// (actions = {left, right}: {label, kind: 'danger'|'accent', run}); the label shows in the uncovered space.
+// When run resolves to false (e.g. a cancelled dialog), the row slides back.
+export function swipeRow(row, actions) {
+  let start = null;
+  let suppressClick = 0; // the click that follows a swipe must not open the page
+  const dir = (dx) => (dx < 0 ? 'left' : 'right');
+  const reset = () => {
+    row.style.transform = '';
+    delete row.dataset.swipe;
+  };
+  row.addEventListener('click', (e) => {
+    if (Date.now() < suppressClick) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, { capture: true });
+  row.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    start = { x: e.clientX, y: e.clientY, dx: 0, active: false };
+  });
+  row.addEventListener('pointermove', (e) => {
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    if (!start.active && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(e.clientY - start.y)) start.active = true;
+    if (!start.active) return;
+    const action = actions[dir(dx)];
+    start.dx = action ? dx : 0;
+    row.style.transform = `translateX(${start.dx}px)`;
+    if (action) {
+      row.dataset.swipe = dir(dx);
+      row.dataset.swipeLabel = action.label;
+      row.dataset.swipeKind = action.kind;
+    }
+  });
+  const end = async () => {
+    if (!start) return;
+    const { dx, active } = start;
+    start = null;
+    if (active) suppressClick = Date.now() + 500;
+    if (!active || Math.abs(dx) <= row.offsetWidth / 3) {
+      reset();
+      return;
+    }
+    row.style.transform = `translateX(${Math.sign(dx) * row.offsetWidth}px)`;
+    if (await actions[dir(dx)].run() === false) reset();
+  };
+  row.addEventListener('pointerup', end);
+  row.addEventListener('pointercancel', end);
+}
+
 // Opens a page in the browser (from the installed app: in Chrome).
 export function openUrl(url) {
   window.open(url, '_blank', 'noopener');

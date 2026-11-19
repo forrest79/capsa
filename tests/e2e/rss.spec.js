@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { device, login, main, pages, unique } from './helpers.js';
+import { device, login, main, pages, swipe, unique } from './helpers.js';
 
 let web;
 test.beforeAll(async () => { web = await pages(); });
@@ -81,6 +81,49 @@ test('add a feed, refresh, add entries to tabs and a group, dismiss with undo', 
   await main(page).getByText(/^Done \(\d+\)$/).click();
   await page.getByRole('button', { name: `Mark Entry 4 ${name} as new` }).click();
   await expect(entries.getByRole('listitem')).toHaveCount(1);
+});
+
+test('entries show preview images; swipe left saves to a group, swipe right dismisses', async ({ page }) => {
+  const desk = await device();
+  const name = unique('swipe');
+  const items = [1, 2].map((i) => ({ title: `Swiped ${i} ${name}`, link: web.page(`${name}-${i}`) }));
+  items[0].image = web.image;
+  const feed = unique('feed');
+  await desk.ops({ op: 'feed.put', id: feed, url: web.feed(name, items) });
+  await login(page, `#/rss/${feed}`);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  const rows = main(page).getByRole('list', { name: 'New entries' }).getByRole('listitem');
+  await expect(rows).toHaveCount(2);
+  const row = (i) => rows.filter({ hasText: items[i].title });
+  await expect(row(0).locator('img.preview')).toHaveAttribute('src', web.image);
+  await expect.poll(() => row(0).locator('img.preview').evaluate((img) => img.naturalWidth)).toBe(1);
+  await expect(row(1).locator('img.preview')).toHaveCount(0);
+
+  // a short swipe does nothing
+  await swipe(row(1), 0.2);
+  await expect(rows).toHaveCount(2);
+
+  // swipe right: dismissed, with undo
+  await swipe(row(1), 0.6);
+  await expect(rows).toHaveCount(1);
+  await expect.poll(async () => (await desk.state()).entries.find((e) => e.url === items[1].link).state).toBe('dismissed');
+  await expect(page.locator('.toast', { hasText: 'Dismissed' })).toBeVisible();
+
+  // swipe left: the group picker; cancelling slides the row back
+  await swipe(row(0), -0.6);
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(row(0)).toHaveCSS('transform', 'none');
+  await expect(rows).toHaveCount(1);
+  await swipe(row(0), -0.6);
+  const group = unique('G');
+  await page.getByRole('dialog').getByLabel('New group name').fill(group);
+  await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
+  await expect(main(page).getByText('No new entries.')).toBeVisible();
+  await expect.poll(async () => {
+    const st = await desk.state();
+    const g = st.groups.find((x) => x.name === group);
+    return g && st.items.some((i) => i.group === g.id && i.url === items[0].link);
+  }).toBe(true);
 });
 
 test('Refresh is enabled once online when the app opens on RSS', async ({ page }) => {
