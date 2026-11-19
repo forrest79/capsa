@@ -19,8 +19,8 @@ type Config struct {
 	MaxSnapshotMB  int64  `json:"maxSnapshotMB"`
 	RetentionDays  int    `json:"retentionDays"`  // closed tabs and deleted groups/items are kept this long
 	InsecureCookie bool   `json:"insecureCookie"` // only for plain-HTTP development
-	// ServerSnapshots: the server fetches snapshots itself (replaced by the extension's captures).
-	ServerSnapshots bool `json:"serverSnapshots"`
+	// ServerSnapshots is ignored: the server always fetches snapshots. Accepted so older config files still load.
+	ServerSnapshots *bool `json:"serverSnapshots"`
 	// AllowPrivateNetworks lets the server fetch pages and feeds from loopback and private addresses.
 	AllowPrivateNetworks bool `json:"allowPrivateNetworks"`
 	// Postgres is the connection string of the history archive; "" = no archive.
@@ -38,8 +38,6 @@ func Load(path string) (Config, error) {
 		Listen:        "127.0.0.1:8080",
 		MaxSnapshotMB: 50,
 		RetentionDays: 30,
-
-		ServerSnapshots: true,
 	}
 	// Unknown keys are errors: typos must not be ignored silently.
 	dec := json.NewDecoder(bytes.NewReader(b))

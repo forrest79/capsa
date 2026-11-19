@@ -1,11 +1,12 @@
 // The extension's synchronization engine: mirrors the browser's tabs to the server and back,
-// pairs tabs again after a browser start, captures page snapshots, and performs the popup's actions.
+// pairs tabs again after a browser start, captures page snapshots (of every tab and every page in a group),
+// and performs the popup's actions.
 //
 // Every browser event and every remote change is handled in one serialized queue, so the engine's own
 // actions (opening and closing tabs) are linked before their events are processed and never echo back.
 
 import { Sync, createClient } from '../shared/sync.js';
-import { groupItems, groups, isSyncableUrl, needsCapture, openTabs, recentlyClosed, uuid } from '../shared/model.js';
+import { groupItems, groups, isSyncableUrl, needsCapture, openTabs, pages, recentlyClosed, uuid } from '../shared/model.js';
 import { faviconOf, matchTabs, normalizeUrl, sameOrder, tabUpdate } from './mirror.js';
 
 const local = chrome.storage.local;
@@ -13,7 +14,7 @@ const session = chrome.storage.session; // cleared when the browser (or the exte
 
 export const DEFAULTS = {
   server: '', token: '', deviceId: '', deviceName: '', username: '',
-  includePinned: false, capture: true, lazy: true, paused: false,
+  includePinned: false, lazy: true, paused: false,
 };
 
 const MAX_CAPTURE_ATTEMPTS = 3;
@@ -171,6 +172,7 @@ export class Engine {
       titleKnown: tab.status === 'complete' && !tab.discarded && Boolean(tab.title) && tab.title !== url,
     });
     if (op) await this.sync.enqueue(op);
+    if (tab.status === 'complete') this.scheduleCapture(); // a page loaded in a tab can be captured now
   }
 
   async winOf(windowId) {
@@ -357,28 +359,36 @@ export class Engine {
     this.captureTimer = setTimeout(() => this.runCapture(), 1000);
   }
 
-  // Captures the items that need a snapshot, one at a time; each is tried at most MAX_CAPTURE_ATTEMPTS times
-  // (counted again after a new recapture request).
+  // Captures the tabs and items that need a snapshot, one at a time; each is tried at most MAX_CAPTURE_ATTEMPTS times
+  // (counted again after a new recapture request). A tab still loading in the browser waits until it has loaded
+  // (onTabChanged schedules another run then).
   async runCapture() {
-    if (this.capturing || !this.active() || !this.config.capture) return;
+    if (!this.active()) return;
+    if (this.capturing) {
+      this.captureAgain = true; // pages skipped in this run (still loading) are looked at again
+      return;
+    }
     this.capturing = true;
+    this.captureAgain = false;
     const done = new Set();
     try {
       const { attempts = {} } = await local.get('attempts');
       for (;;) {
         const view = this.sync.view();
-        const item = Object.values(view.items).find((it) => !done.has(it.id) && needsCapture(view, it) &&
-          !(attempts[it.id]?.want === (it.wantSnapshot || 0) && attempts[it.id].count >= MAX_CAPTURE_ATTEMPTS));
-        if (!item) break;
-        done.add(item.id);
+        const page = pages(view).find((p) => !done.has(p.id) && needsCapture(p) &&
+          !(attempts[p.id]?.want === (p.wantSnapshot || 0) && attempts[p.id].count >= MAX_CAPTURE_ATTEMPTS));
+        if (!page) break;
+        done.add(page.id);
+        const linked = view.tabs[page.id] ? await this.linkedTab(page.id) : null;
+        if (linked && linked.status !== 'complete') continue;
         try {
-          await this.captureItem(item);
-          delete attempts[item.id];
+          await this.captureItem(page, linked?.id ?? null);
+          delete attempts[page.id];
         } catch (e) {
-          const want = item.wantSnapshot || 0;
-          const prev = attempts[item.id]?.want === want ? attempts[item.id].count : 0;
-          attempts[item.id] = { want, count: prev + 1, error: String(e?.message || e) };
-          console.warn('capsa: capture failed', item.url, e);
+          const want = page.wantSnapshot || 0;
+          const prev = attempts[page.id]?.want === want ? attempts[page.id].count : 0;
+          attempts[page.id] = { want, count: prev + 1, error: String(e?.message || e) };
+          console.warn('capsa: capture failed', page.url, e);
         }
         await local.set({ attempts });
         await this.sync.flush();
@@ -386,9 +396,19 @@ export class Engine {
     } finally {
       this.capturing = false;
       await this.closeCaptureWindow();
+      if (this.captureAgain) this.scheduleCapture();
     }
   }
 
+  // The loaded browser tab of a synced tab showing its page (null when it is unloaded, or elsewhere).
+  async linkedTab(syncId) {
+    const tabId = this.tabIdOf(syncId);
+    const tab = tabId === undefined ? null : await chrome.tabs.get(tabId).catch(() => null);
+    const url = this.sync.view().tabs[syncId]?.url;
+    return tab && !tab.discarded && normalizeUrl(tab.url || tab.pendingUrl) === normalizeUrl(url) ? tab : null;
+  }
+
+  // Captures a tab's or an item's page: from tabId, or a loaded tab showing it, or the capture window.
   async captureItem(item, tabId = null) {
     let tab = null;
     let temporary = false;
@@ -500,7 +520,7 @@ export class Engine {
   }
 
   // Saves tabs ('current' | 'selected' | 'window') to a group (groupId, or a new group named newGroup).
-  // Pages of an offline group are captured from their tabs first; then the tabs are closed if asked.
+  // The pages are captured from their tabs first; then the tabs are closed if asked.
   async saveTabs({ scope, groupId, newGroup, close }) {
     const query = { current: { active: true }, selected: { highlighted: true }, window: {} }[scope] || { active: true };
     const tabs = (await chrome.tabs.query({ ...query, lastFocusedWindow: true })).filter((t) => isSyncableUrl(t.url));
@@ -513,7 +533,7 @@ export class Engine {
     const saved = tabs.map((t) => ({ tab: t, id: uuid() }));
     for (const { tab, id } of saved) ops.push({ op: 'item.put', id, group: groupId, url: tab.url, title: tab.title, favicon: faviconOf(tab) });
     await this.sync.enqueue(...ops);
-    await this.captureSaved(groupId, saved);
+    await this.captureSaved(saved);
     if (close) await chrome.tabs.remove(tabs.map((t) => t.id));
     return { saved: tabs.length };
   }
@@ -521,12 +541,11 @@ export class Engine {
   async saveUrl({ url, title, favicon = '', groupId, tabId = null }) {
     const id = uuid();
     await this.sync.enqueue({ op: 'item.put', id, group: groupId, url, title, favicon });
-    if (tabId !== null) await this.captureSaved(groupId, [{ tab: { id: tabId, url }, id }]);
+    if (tabId !== null) await this.captureSaved([{ tab: { id: tabId, url }, id }]);
   }
 
-  // Pages saved into an offline group are captured right away from their (loaded) tabs.
-  async captureSaved(groupId, saved) {
-    if (!this.config.capture || !this.sync.view().groups[groupId]?.offline) return;
+  // Saved pages are captured right away from their (loaded) tabs.
+  async captureSaved(saved) {
     await this.sync.flush(); // the items must exist on the server
     for (const { tab, id } of saved) {
       try {
@@ -566,8 +585,8 @@ export class Engine {
       groups: view ? groups(view).map((g) => {
         const items = groupItems(view, g.id);
         return {
-          id: g.id, name: g.name, offline: g.offline, count: items.length,
-          captured: items.filter((it) => it.snapshot && !needsCapture(view, it)).length,
+          id: g.id, name: g.name, count: items.length,
+          captured: items.filter((it) => it.snapshot && !needsCapture(it)).length,
           failed: items.filter((it) => attempts[it.id]?.count >= MAX_CAPTURE_ATTEMPTS).length,
         };
       }) : [],

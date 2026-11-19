@@ -115,11 +115,11 @@ func TestGroupsAndItems(t *testing.T) {
 	s, _ := open(t, t.TempDir())
 	apply(t, s,
 		Op{Op: "group.put", ID: "g1", Name: ptr("Read later")},
-		Op{Op: "group.put", ID: "g2", Name: ptr("Other"), Offline: ptr(true)},
+		Op{Op: "group.put", ID: "g2", Name: ptr("Other")},
 		Op{Op: "item.put", ID: "i1", Group: ptr("g1"), URL: ptr("https://a.cz/"), Title: ptr("A")},
 		Op{Op: "item.put", ID: "i2", Group: ptr("g1"), URL: ptr("https://b.cz/")},
 	)
-	if s.groups["g2"].Pos != 1 || !s.groups["g2"].Offline || s.items["i2"].Pos != 1 {
+	if s.groups["g2"].Pos != 1 || s.items["i2"].Pos != 1 {
 		t.Errorf("groups/items = %+v %+v", s.groups["g2"], s.items["i2"])
 	}
 	// move to another group goes to its end
@@ -269,14 +269,58 @@ func TestSnapshots(t *testing.T) {
 	}
 }
 
+func TestTabSnapshots(t *testing.T) {
+	s, clk := open(t, t.TempDir())
+	apply(t, s, Op{Op: "tab.put", ID: "t", URL: ptr("https://a.cz/")})
+	if _, err := s.SaveSnapshot("d", "t", []byte("<p>tab</p>")); err != nil {
+		t.Fatal(err)
+	}
+	if tab := s.tabs["t"]; tab.Snapshot == nil || tab.Snapshot.Source != SourceExtension || tab.By != "d" {
+		t.Errorf("tab = %+v", tab)
+	}
+	// a recently closed tab keeps its snapshot readable, but takes no new one
+	apply(t, s, Op{Op: "tab.close", ID: "t"})
+	f, err := s.OpenSnapshot("t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if _, err := s.SaveSnapshot("d", "t", []byte("x")); err != ErrNotFound {
+		t.Errorf("closed tab: %v", err)
+	}
+	if _, skipped, _ := s.Apply("d", []Op{{Op: "tab.recapture", ID: "t"}, {Op: "tab.recapture", ID: "missing"}}); skipped != 2 {
+		t.Errorf("recapture of a closed or missing tab: %d skipped", skipped)
+	}
+	apply(t, s, Op{Op: "tab.restore", ID: "t"})
+	clk.t = clk.t.Add(time.Second)
+	apply(t, s, Op{Op: "tab.recapture", ID: "t"})
+	if s.tabs["t"].WantSnapshot <= s.tabs["t"].Snapshot.Captured {
+		t.Error("recapture not recorded")
+	}
+	// navigating to another page drops the snapshot
+	apply(t, s, Op{Op: "tab.put", ID: "t", URL: ptr("https://b.cz/")})
+	if s.tabs["t"].Snapshot != nil {
+		t.Error("snapshot kept for another URL")
+	}
+	// purging the closed tab removes its file
+	s.SaveSnapshot("d", "t", []byte("<p>b</p>"))
+	apply(t, s, Op{Op: "tab.close", ID: "t"})
+	clk.t = clk.t.Add(31 * 24 * time.Hour)
+	apply(t, s, Op{Op: "tab.put", ID: "other", URL: ptr("https://c.cz/")})
+	if _, err := os.Stat(s.snapshotPath("t")); !os.IsNotExist(err) {
+		t.Errorf("snapshot file of a purged tab: %v", err)
+	}
+}
+
 func TestServerSnapshots(t *testing.T) {
 	s, clk := open(t, t.TempDir())
 	apply(t, s,
 		Op{Op: "group.put", ID: "g", Name: ptr("G")},
-		Op{Op: "group.put", ID: "off", Name: ptr("Offline"), Offline: ptr(true)},
-		Op{Op: "item.put", ID: "plain", Group: ptr("g"), URL: ptr("https://a.cz/")},
-		Op{Op: "item.put", ID: "o1", Group: ptr("off"), URL: ptr("https://b.cz/")},
-		Op{Op: "item.put", ID: "o2", Group: ptr("off"), URL: ptr("https://c.cz/")},
+		Op{Op: "item.put", ID: "i1", Group: ptr("g"), URL: ptr("https://a.cz/")},
+		Op{Op: "item.put", ID: "i2", Group: ptr("g"), URL: ptr("https://b.cz/")},
+		Op{Op: "tab.put", ID: "t1", URL: ptr("https://c.cz/")},
+		Op{Op: "tab.put", ID: "t2", URL: ptr("https://d.cz/")},
+		Op{Op: "tab.close", ID: "t2"},
 	)
 	ids := func() []string {
 		var out []string
@@ -285,44 +329,53 @@ func TestServerSnapshots(t *testing.T) {
 		}
 		return out
 	}
-	if got := ids(); !slices.Equal(got, []string{"o1 https://b.cz/", "o2 https://c.cz/"}) {
+	// every item and every open tab, items first
+	if got := ids(); !slices.Equal(got, []string{"i1 https://a.cz/", "i2 https://b.cz/", "t1 https://c.cz/"}) {
 		t.Errorf("wanted = %v", got)
 	}
 
-	rev, err := s.SaveServerSnapshot("o1", "https://b.cz/", []byte("<p>server</p>"))
+	rev, err := s.SaveServerSnapshot("i1", "https://a.cz/", []byte("<p>server</p>"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if it := s.items["o1"]; it.Snapshot.Source != SourceServer || it.By != ServerDevice || it.Rev != rev {
+	if it := s.items["i1"]; it.Snapshot.Source != SourceServer || it.By != ServerDevice || it.Rev != rev {
 		t.Errorf("item = %+v", it)
 	}
-	// the extension's capture of o2 wins over a server fetch that finishes later
-	if _, err := s.SaveSnapshot("d", "o2", []byte("<p>ext</p>")); err != nil {
+	if _, err := s.SaveServerSnapshot("t1", "https://c.cz/", []byte("<p>server</p>")); err != nil {
 		t.Fatal(err)
 	}
-	if s.items["o2"].Snapshot.Source != SourceExtension {
-		t.Errorf("source = %q", s.items["o2"].Snapshot.Source)
+	if tab := s.tabs["t1"]; tab.Snapshot.Source != SourceServer || tab.By != ServerDevice {
+		t.Errorf("tab = %+v", tab)
 	}
-	if _, err := s.SaveServerSnapshot("o2", "https://c.cz/", []byte("x")); err != ErrStale {
+	// the extension's capture of i2 wins over a server fetch that finishes later
+	if _, err := s.SaveSnapshot("d", "i2", []byte("<p>ext</p>")); err != nil {
+		t.Fatal(err)
+	}
+	if s.items["i2"].Snapshot.Source != SourceExtension {
+		t.Errorf("source = %q", s.items["i2"].Snapshot.Source)
+	}
+	if _, err := s.SaveServerSnapshot("i2", "https://b.cz/", []byte("x")); err != ErrStale {
 		t.Errorf("over an extension snapshot: %v", err)
 	}
 	if got := ids(); len(got) != 0 {
 		t.Errorf("wanted after capture = %v", got)
 	}
 
-	// a recapture asks the server again (also outside offline groups); a changed URL makes the result stale
+	// a recapture asks the server again; a changed URL makes the result stale
 	clk.t = clk.t.Add(time.Second)
-	apply(t, s, Op{Op: "item.recapture", ID: "plain"}, Op{Op: "item.recapture", ID: "o2"})
-	if got := ids(); !slices.Equal(got, []string{"o2 https://c.cz/", "plain https://a.cz/"}) {
+	apply(t, s, Op{Op: "item.recapture", ID: "i1"}, Op{Op: "item.recapture", ID: "i2"}, Op{Op: "tab.recapture", ID: "t1"})
+	if got := ids(); !slices.Equal(got, []string{"i1 https://a.cz/", "i2 https://b.cz/", "t1 https://c.cz/"}) {
 		t.Errorf("wanted after recapture = %v", got)
 	}
-	apply(t, s, Op{Op: "item.put", ID: "plain", URL: ptr("https://moved.cz/")})
-	if _, err := s.SaveServerSnapshot("plain", "https://a.cz/", []byte("x")); err != ErrStale {
-		t.Errorf("changed URL: %v", err)
+	apply(t, s, Op{Op: "item.put", ID: "i1", URL: ptr("https://moved.cz/")}, Op{Op: "tab.put", ID: "t1", URL: ptr("https://moved.cz/")})
+	for _, id := range []string{"i1", "t1"} {
+		if _, err := s.SaveServerSnapshot(id, "https://a.cz/", []byte("x")); err != ErrStale {
+			t.Errorf("%s changed URL: %v", id, err)
+		}
 	}
-	apply(t, s, Op{Op: "item.delete", ID: "plain"}, Op{Op: "group.delete", ID: "off"})
-	for _, id := range []string{"plain", "o2", "missing"} {
-		if _, err := s.SaveServerSnapshot(id, "https://c.cz/", []byte("x")); err != ErrStale {
+	apply(t, s, Op{Op: "item.delete", ID: "i1"}, Op{Op: "group.delete", ID: "g"}, Op{Op: "tab.close", ID: "t1"})
+	for _, id := range []string{"i1", "i2", "t1", "t2", "missing"} {
+		if _, err := s.SaveServerSnapshot(id, "https://b.cz/", []byte("x")); err != ErrStale {
 			t.Errorf("%s: %v", id, err)
 		}
 	}

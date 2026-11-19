@@ -19,7 +19,6 @@ type Op struct {
 	Pinned  *bool    `json:"pinned"`
 	Name    *string  `json:"name"`
 	Pos     *float64 `json:"pos"`
-	Offline *bool    `json:"offline"`
 	Group   *string  `json:"group"`
 	State   *string  `json:"state"`
 }
@@ -167,6 +166,14 @@ func (a *applier) apply(op Op) bool {
 			a.changed = true
 		}
 		return true
+	case "tab.recapture":
+		t := a.s.tabs[op.ID]
+		if t == nil || t.Closed != 0 {
+			return false
+		}
+		t.WantSnapshot = a.now
+		a.touchTab(t)
+		return true
 	case "item.recapture":
 		it := a.s.items[op.ID]
 		if it == nil || it.Deleted != 0 {
@@ -198,6 +205,9 @@ func (a *applier) putTab(op Op) bool {
 	if op.URL != nil {
 		if !validURL(*op.URL) {
 			return false
+		}
+		if t.URL != "" && t.URL != *op.URL {
+			t.Snapshot = nil // the snapshot was of another page
 		}
 		t.URL = *op.URL
 	}
@@ -244,9 +254,6 @@ func (a *applier) putGroup(op Op) bool {
 	}
 	if op.Pos != nil {
 		g.Pos = *op.Pos
-	}
-	if op.Offline != nil {
-		g.Offline = *op.Offline
 	}
 	g.Updated, g.Rev, g.By = a.now, a.rev, a.by
 	a.changed = true

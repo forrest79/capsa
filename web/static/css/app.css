@@ -320,7 +320,6 @@ dialog .choices button { text-align: left; }
 .toast.error { background: var(--danger); color: #fff; }
 
 input[type="checkbox"] { accent-color: var(--accent); }
-.switch .sub { white-space: normal; }
 
 .chips { display: flex; gap: 0.4rem; overflow-x: auto; padding-bottom: 0.5rem; margin-bottom: 0.25rem; scrollbar-width: none; }
 .chip {

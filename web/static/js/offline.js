@@ -1,17 +1,17 @@
-// Snapshots of offline groups, kept in Cache Storage. The service worker answers /api/snapshots/{id} from
-// this cache, so the reader works without a connection.
+// Snapshots of every open tab and every page in a group, kept in Cache Storage. The service worker answers
+// /api/snapshots/{id} from this cache, so the reader works without a connection.
 
-import { groupItems, groups } from './shared/model.js';
+import { pages } from './shared/model.js';
 
 export const SNAPSHOT_CACHE = 'capsa-snapshots';
 export const snapshotUrl = (id) => `/api/snapshots/${id}`;
 
-// Downloads missing or outdated snapshots of offline groups and removes the ones no longer needed.
+// Downloads missing or outdated snapshots and removes the ones no longer needed (closed tabs, deleted pages).
 // Calls onProgress() after every change of the cache. Runs one at a time; a call during a run schedules another run.
 export class OfflineSnapshots {
   constructor(onProgress = () => {}) {
     this.onProgress = onProgress;
-    this.cached = new Map(); // item id → captured
+    this.cached = new Map(); // tab or item id → captured
     this.running = null;
     this.again = null;
   }
@@ -26,11 +26,7 @@ export class OfflineSnapshots {
   }
 
   wanted(state) {
-    const wanted = new Map();
-    for (const g of groups(state).filter((g) => g.offline)) {
-      for (const it of groupItems(state, g.id)) if (it.snapshot) wanted.set(it.id, it.snapshot.captured);
-    }
-    return wanted;
+    return new Map(pages(state).filter((p) => p.snapshot).map((p) => [p.id, p.snapshot.captured]));
   }
 
   sync(state) {
@@ -76,20 +72,20 @@ export class OfflineSnapshots {
     }
   }
 
-  // {items, downloaded, waiting, server}: waiting = items without a snapshot (not captured yet),
-  // server = items with the server's copy only (the desktop has not captured them yet).
-  status(state, groupId) {
-    const items = groupItems(state, groupId);
+  // Of a list of tabs or items: {items, downloaded, waiting, server}: waiting = without a snapshot (not captured yet),
+  // server = with the server's copy only (the desktop has not captured them yet).
+  status(list) {
     return {
-      items: items.length,
-      downloaded: items.filter((it) => it.snapshot && this.cached.get(it.id) === it.snapshot.captured).length,
-      waiting: items.filter((it) => !it.snapshot).length,
-      server: items.filter((it) => it.snapshot?.source === 'server').length,
+      items: list.length,
+      downloaded: list.filter((p) => p.snapshot && this.cached.get(p.id) === p.snapshot.captured).length,
+      waiting: list.filter((p) => !p.snapshot).length,
+      server: list.filter((p) => p.snapshot?.source === 'server').length,
     };
   }
 
-  has(itemId) {
-    return this.cached.has(itemId);
+  // Whether the snapshot of a tab or an item can be read now: downloaded, or online.
+  readable(page) {
+    return Boolean(page.snapshot) && (navigator.onLine || this.cached.has(page.id));
   }
 
   async clear() {

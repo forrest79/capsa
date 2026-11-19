@@ -97,13 +97,11 @@ func serve(ctx context.Context, cfg config.Config) error {
 		go arc.Run(ctx, st)
 	}
 
-	if cfg.ServerSnapshots {
-		client := fetch.NewClient(cfg.AllowPrivateNetworks, capture.Timeout)
-		worker := &capture.Worker{Store: st, Page: func(ctx context.Context, url string) ([]byte, error) {
-			return fetch.Page(ctx, client, url, handler.MaxSnapshot)
-		}}
-		go worker.Run(ctx)
-	}
+	client := fetch.NewClient(cfg.AllowPrivateNetworks, capture.Timeout)
+	worker := &capture.Worker{Store: st, Page: func(ctx context.Context, url string) ([]byte, error) {
+		return fetch.Page(ctx, client, url, handler.MaxSnapshot)
+	}}
+	go worker.Run(ctx)
 
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {

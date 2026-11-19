@@ -19,7 +19,7 @@ export const groupsView = {
       ? h('ul', { class: 'list' }, list.map((g) => h('li', { class: 'row' },
         h('a', { class: 'main', href: `#/group/${g.id}` },
           h('span', { class: 'text' }, h('span', { class: 'title' }, g.name), h('span', { class: 'sub' }, itemCount(groupItems(state, g.id).length))),
-          g.offline && offlineBadge(ctx.offline.status(state, g.id))))))
+          offlineBadge(ctx.offline.status(groupItems(state, g.id)))))))
       : h('p', { class: 'empty' }, 'No groups yet. Save tabs into a group from the tab list or the browser extension.'));
   },
 };
@@ -28,9 +28,10 @@ export function itemCount(n) {
   return n === 1 ? '1 page' : `${n} pages`;
 }
 
-// Offline state of a group: all downloaded / n of m / waiting for a capture.
+// Offline state of a group: all downloaded / n of m / waiting for a capture (nothing for an empty group).
 export function offlineBadge(st) {
-  if (st.items && st.downloaded === st.items) return h('span', { class: 'badge ok' }, '✓ Offline');
+  if (!st.items) return null;
+  if (st.downloaded === st.items) return h('span', { class: 'badge ok' }, '✓ Offline');
   if (st.waiting) return h('span', { class: 'badge warn' }, `${st.waiting} to capture`);
   return h('span', { class: 'badge warn' }, `${st.downloaded} of ${st.items} offline`);
 }

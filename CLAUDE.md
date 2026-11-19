@@ -1,6 +1,6 @@
 # Capsa
 
-Desktop Chrome tabs synchronized with the phone, saved groups of pages, offline reading of groups.
+Desktop Chrome tabs synchronized with the phone, saved groups of pages, offline reading of every open tab and saved page (always on).
 Three parts: a single Go binary (server + embedded web app), the web app (installable PWA, the phone side),
 and a Chrome MV3 extension (desktop tab mirroring, snapshots). Specification: `SPEC.md`.
 
@@ -21,17 +21,17 @@ and a Chrome MV3 extension (desktop tab mirroring, snapshots). Specification: `S
 
 ## Architecture
 
-- `internal/store` — state in `state.json` (atomic writes) + `snapshots/{itemId}.html`; operations (`ops.go`) with a global revision; changes since a revision; tombstones purged after `retentionDays`; devices (token hashes)
+- `internal/store` — state in `state.json` (atomic writes) + `snapshots/{id}.html` (tabs and items share the embedded `Page` fields; `devices.go` `pageLocked`); operations (`ops.go`) with a global revision; changes since a revision; tombstones purged after `retentionDays`; devices (token hashes)
 - `internal/mhtml` — MHTML (from `chrome.pageCapture`) → one self-contained HTML (data: URIs), sanitized with `x/net/html`
 - `internal/fetch` — HTTP client refusing non-public addresses (checked in the dialer, unless `allowPrivateNetworks`); `Page` downloads a page and inlines its CSS/images, then sanitizes it like a capture
 - `internal/feed` — RSS 2.0 / RSS 1.0 / Atom parsing (`encoding/xml`, any charset); `store/feeds.go` adds new entries on refresh (`POST /api/feeds/refresh`), dedupes by guid per feed, remembers the keys of the last fetch so purged entries never come back
 - `internal/archive` — optional PostgreSQL history (`lib/pq`): `store/journal.go` appends every committed revision to `journal.jsonl` (first line = whole state); the archiver copies it into `versions (kind, id, rev, at, by, data jsonb)` and trims it; `GET /api/history` returns the latest version per record
-- `internal/capture` — worker fetching server snapshots (`source: "server"`) for items that need one; never replaces an up-to-date extension capture (`store.ErrStale`)
+- `internal/capture` — worker fetching server snapshots (`source: "server"`) for open tabs and items that need one; never replaces an up-to-date extension capture (`store.ErrStale`)
 - `internal/server` — JSON API (`X-Capsa` header on modifying requests = CSRF protection), WebSocket `/api/ws` sending `{"rev": N}`, snapshots served with a sandbox CSP, static files
 - `internal/auth` — bcrypt password, login rate limit, device tokens (only SHA-256 hashes stored)
 - `web/static/js/shared/` — `model.js` (state, the same operation rules as `ops.go`, applied optimistically) and `sync.js` (outbox, pull, WebSocket); **copied** to `extension/shared/`
 - `web/static/js/` — plain JS web app, no framework, no bundler; two areas switched in the top bar (Bookmarks: tabs, groups; RSS: `rss.js` new entries, `feeds.js`, OPML import in `opml.js`): views in `views/`, offline snapshots in `offline.js` (Cache Storage), service worker `sw.js` (every static file must be listed, checked by a Go test)
-- `extension/lib/engine.js` — mirroring: all events and remote changes run in one serialized queue; browser tab id → synced id links in `chrome.storage.session`; reconciliation (`mirror.js` `matchTabs`) after a browser start, login and resume; capture queue (minimized capture window, never synchronized; `needsCapture` also replaces server snapshots)
+- `extension/lib/engine.js` — mirroring: all events and remote changes run in one serialized queue; browser tab id → synced id links in `chrome.storage.session`; reconciliation (`mirror.js` `matchTabs`) after a browser start, login and resume; capture queue over `pages()` (tabs from their own loaded browser tab, else the minimized capture window, never synchronized; `needsCapture` also replaces server snapshots)
 
 ## Rules
 

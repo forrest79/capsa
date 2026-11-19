@@ -1,16 +1,19 @@
-// Settings: devices (revoke), theme, storage on this device, logout.
+// Settings: devices (revoke), theme, offline copies and storage on this device, logout.
 
 import { confirm, formatSize, h, toast } from '../dom.js';
+import { pages } from '../shared/model.js';
+import { offlineText } from './group.js';
 
 export const settingsView = {
   mount(main, ctx) {
     this.devices = h('div', {}, h('p', { class: 'muted' }, 'Loading…'));
+    this.offline = h('p', { class: 'muted' });
     this.storage = h('p', { class: 'muted' });
     main.append(
       h('div', { class: 'toolbar' }, h('h2', {}, 'Settings')),
       h('section', { class: 'card' }, h('h3', {}, 'Devices'), this.devices),
       h('section', { class: 'card' }, h('h3', {}, 'Appearance'), themeSelect()),
-      h('section', { class: 'card' }, h('h3', {}, 'This device'), this.storage,
+      h('section', { class: 'card' }, h('h3', {}, 'This device'), this.offline, this.storage,
         h('button', { onclick: async () => { if (await confirm('Log out', 'Log out and remove the data stored on this device?', 'Log out')) ctx.logout(); } }, 'Log out')),
       h('p', { class: 'muted' }, 'Version ', document.querySelector('meta[name="app-version"]')?.content || ''));
     this.loadDevices(ctx);
@@ -18,6 +21,8 @@ export const settingsView = {
   },
 
   async update(ctx) {
+    // every open tab and every page in a group is downloaded for reading offline
+    this.offline.textContent = offlineText(ctx.offline.status(pages(ctx.view()))) + ' (open tabs and pages in groups)';
     const pending = ctx.sync.outbox.length;
     let usage = '';
     try {

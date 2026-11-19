@@ -1,4 +1,4 @@
-// Reader of a snapshot: the stored page in a sandboxed frame (no scripts, links open in the browser).
+// Reader of a snapshot of a tab or an item: the stored page in a sandboxed frame (no scripts, links open in the browser).
 
 import { h, openUrl } from '../dom.js';
 import { snapshotUrl } from '../offline.js';
@@ -6,10 +6,11 @@ import { snapshotUrl } from '../offline.js';
 export const readerView = {
   mount(main, ctx, id) {
     const state = ctx.view();
-    const it = state.items[id];
-    const back = () => (history.length > 1 ? history.back() : (location.hash = it ? `#/group/${it.group}` : '#/groups'));
+    const it = state.tabs[id] || state.items[id];
+    const home = state.tabs[id] ? '#/tabs' : it ? `#/group/${it.group}` : '#/groups';
+    const back = () => (history.length > 1 ? history.back() : (location.hash = home));
     if (!it || !it.snapshot) {
-      main.append(h('p', { class: 'empty' }, 'There is no snapshot of this page. ', h('a', { href: '#/groups' }, 'Groups')));
+      main.append(h('p', { class: 'empty' }, 'There is no snapshot of this page. ', h('a', { href: home }, 'Back')));
       return;
     }
     this.el = h('div', { class: 'reader' },

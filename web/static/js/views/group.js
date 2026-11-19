@@ -1,8 +1,8 @@
-// One group: its pages, offline switch, actions.
+// One group: its pages (with their offline copies), actions.
 
 import { choose, confirm, favicon, h, openUrl, prompt, toast } from '../dom.js';
 import { domain, groupItems, uuid } from '../shared/model.js';
-import { itemCount, offlineBadge } from './groups.js';
+import { itemCount } from './groups.js';
 
 export const groupView = {
   mount(main, ctx, id) {
@@ -19,16 +19,13 @@ export const groupView = {
       return;
     }
     const items = groupItems(state, id);
-    const st = ctx.offline.status(state, id);
+    const st = ctx.offline.status(items);
     this.el.replaceChildren(
       h('div', { class: 'toolbar' },
         h('a', { href: '#/groups', class: 'button', 'aria-label': 'All groups' }, '←'),
         h('h2', {}, g.name),
         h('button', { class: 'icon', 'aria-label': 'Group actions', title: 'Group actions', onclick: () => groupMenu(ctx, g, items) }, '⋮')),
-      h('label', { class: 'switch' },
-        h('input', { type: 'checkbox', checked: g.offline, onchange: (e) => ctx.enqueue({ op: 'group.put', id, offline: e.target.checked }) }),
-        h('span', { class: 'text' }, 'Available offline',
-          h('span', { class: 'sub' }, g.offline ? offlineText(st) : 'The server saves a copy of every page at once, the desktop extension replaces it with the page as you see it. Copies are stored on this device.'))),
+      items.length > 0 && h('p', { class: 'muted offline-status' }, offlineText(st)),
       items.length
         ? h('ul', { class: 'list', 'aria-label': g.name }, items.map((it) => itemRow(ctx, g, it)))
         : h('p', { class: 'empty' }, 'No pages in this group.'),
@@ -36,15 +33,16 @@ export const groupView = {
   },
 };
 
-function offlineText(st) {
-  const parts = [`${st.downloaded} of ${st.items} on this device`];
+// Offline copies of a list of pages (offline.js status).
+export function offlineText(st) {
+  const parts = [`Offline: ${st.downloaded} of ${st.items} on this device`];
   if (st.waiting) parts.push(`${st.waiting} waiting for capture`);
   if (st.server) parts.push(`${st.server} as the server's copy`);
   return parts.join(' · ');
 }
 
 function itemRow(ctx, g, it) {
-  const readable = it.snapshot && (navigator.onLine || ctx.offline.has(it.id));
+  const readable = ctx.offline.readable(it);
   return h('li', { class: 'row', 'data-id': it.id },
     h('a', { class: 'main', href: it.url, target: '_blank', rel: 'noopener' },
       favicon(it),

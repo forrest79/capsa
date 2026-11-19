@@ -19,7 +19,7 @@ func setup(t *testing.T) *store.Store {
 		t.Fatal(err)
 	}
 	_, _, err = st.Apply("d", []store.Op{
-		{Op: "group.put", ID: "g", Name: ptr("G"), Offline: ptr(true)},
+		{Op: "group.put", ID: "g", Name: ptr("G")},
 		{Op: "item.put", ID: "ok", Group: ptr("g"), URL: ptr("https://ok.cz/")},
 		{Op: "item.put", ID: "bad", Group: ptr("g"), URL: ptr("https://bad.cz/")},
 	})
@@ -27,6 +27,15 @@ func setup(t *testing.T) *store.Store {
 		t.Fatal(err)
 	}
 	return st
+}
+
+func tab(st *store.Store, id string) store.Tab {
+	for _, t := range st.State().Tabs {
+		if t.ID == id {
+			return t
+		}
+	}
+	return store.Tab{}
 }
 
 func item(st *store.Store, id string) store.Item {
@@ -102,14 +111,16 @@ func TestRun(t *testing.T) {
 	done := make(chan struct{})
 	go func() { w.Run(ctx); close(done) }()
 	waitFor(t, func() bool { return item(st, "ok").Snapshot != nil && item(st, "bad").Snapshot != nil })
-	// a new item in the offline group is captured after the change
+	// a new item and a new tab are captured after the change
 	st.Apply("d", []store.Op{{Op: "item.put", ID: "new", Group: ptr("g"), URL: ptr("https://new.cz/")}})
 	waitFor(t, func() bool { return item(st, "new").Snapshot != nil })
+	st.Apply("d", []store.Op{{Op: "tab.put", ID: "t", URL: ptr("https://tab.cz/")}})
+	waitFor(t, func() bool { return tab(st, "t").Snapshot != nil })
 	cancel()
 	<-done
 	mu.Lock()
 	defer mu.Unlock()
-	if len(urls) != 3 {
+	if len(urls) != 4 {
 		t.Errorf("urls = %v", urls)
 	}
 }

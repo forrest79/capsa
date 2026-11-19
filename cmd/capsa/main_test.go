@@ -112,8 +112,8 @@ func TestServe(t *testing.T) {
 	if out := post("/api/ops", token, `{"ops":[{"op":"tab.put","id":"a","url":"https://a.cz/"}]}`); out["rev"] != 1.0 {
 		t.Errorf("ops = %v", out)
 	}
-	// an item in an offline group gets a snapshot fetched by the server
-	post("/api/ops", token, `{"ops":[{"op":"group.put","id":"g","name":"G","offline":true},{"op":"item.put","id":"i","group":"g","url":"`+page.URL+`/"}]}`)
+	// every saved page gets a snapshot fetched by the server
+	post("/api/ops", token, `{"ops":[{"op":"group.put","id":"g","name":"G"},{"op":"item.put","id":"i","group":"g","url":"`+page.URL+`/"}]}`)
 	var snapshot string
 	for range 200 {
 		req, _ := http.NewRequest("GET", base+"/api/snapshots/i", nil)

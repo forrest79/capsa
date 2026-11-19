@@ -51,14 +51,16 @@ export function applyOps(state, ops, now = Date.now()) {
         if (t?.closed) break;
         if (!t) {
           if (!isSyncableUrl(op.url)) break;
-          t = s.tabs[op.id] = { id: op.id, url: '', title: '', favicon: '', win: '', pinned: false, closed: 0, created: now, pos: maxPos(Object.values(s.tabs)) + 1 };
+          t = s.tabs[op.id] = { id: op.id, url: '', title: '', favicon: '', win: '', pinned: false, snapshot: null, wantSnapshot: 0, closed: 0, created: now, pos: maxPos(Object.values(s.tabs)) + 1 };
         }
+        if (op.url && t.url && op.url !== t.url) t.snapshot = null;
         set(t, op, ['url', 'title', 'favicon', 'win', 'pinned', 'pos']);
         t.updated = now;
         break;
       }
       case 'tab.close': { const t = tab(op.id); if (t && !t.closed) t.closed = now; break; }
       case 'tab.restore': { const t = tab(op.id); if (t) t.closed = 0; break; }
+      case 'tab.recapture': { const t = tab(op.id); if (t && !t.closed) t.wantSnapshot = now; break; }
       case 'tabs.order':
         op.ids.forEach((id, i) => { const t = tab(id); if (t) t.pos = i; });
         break;
@@ -71,11 +73,11 @@ export function applyOps(state, ops, now = Date.now()) {
         if (g?.deleted) break;
         if (!g) {
           if (!op.name?.trim()) break;
-          g = { id: op.id, name: '', offline: false, deleted: 0, created: now, pos: maxPos(Object.values(s.groups)) + 1 };
+          g = { id: op.id, name: '', deleted: 0, created: now, pos: maxPos(Object.values(s.groups)) + 1 };
         }
         g = s.groups[op.id] = { ...g };
         if (op.name?.trim()) g.name = op.name.trim();
-        set(g, op, ['pos', 'offline']);
+        set(g, op, ['pos']);
         g.updated = now;
         break;
       }
@@ -160,19 +162,23 @@ export function groupItems(state, groupId) {
   return Object.values(state.items).filter((i) => i.group === groupId && !i.deleted).sort(byPos);
 }
 
-// Whether an item needs a (new) snapshot: it is in an offline group and has none, or a recapture was asked for.
-export function needsSnapshot(state, item) {
-  if (item.deleted) return false;
-  if (item.wantSnapshot && (!item.snapshot || item.wantSnapshot > item.snapshot.captured)) return true;
-  return !item.snapshot && Boolean(state.groups[item.group]?.offline);
+// Every open tab and every item gets a snapshot (an offline copy of its page).
+const live = (page) => !page.deleted && !page.closed;
+
+// Whether a tab or an item needs a (new) snapshot: it has none, or a recapture was asked for after the last one.
+export function needsSnapshot(page) {
+  return live(page) && (!page.snapshot || (page.wantSnapshot || 0) > page.snapshot.captured);
 }
 
-// Whether the desktop extension should capture an item: it needs a snapshot, or it has only the server's copy
-// (fetched without the browser's logins and scripts) and is in an offline group or a recapture was asked for.
-export function needsCapture(state, item) {
-  if (needsSnapshot(state, item)) return true;
-  return !item.deleted && item.snapshot?.source === 'server' &&
-    (Boolean(item.wantSnapshot) || Boolean(state.groups[item.group]?.offline));
+// Whether the desktop extension should capture a tab or an item: it needs a snapshot, or it has only
+// the server's copy (fetched without the browser's logins and scripts).
+export function needsCapture(page) {
+  return needsSnapshot(page) || (live(page) && page.snapshot?.source === 'server');
+}
+
+// The open tabs and the items: everything that is kept offline.
+export function pages(state) {
+  return [...openTabs(state), ...Object.values(state.items).filter((it) => !it.deleted)];
 }
 
 export const ENTRY_STATES = ['new', 'added', 'dismissed'];

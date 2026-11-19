@@ -1,4 +1,4 @@
-// Package capture fetches snapshots on the server for the items that need one, so offline groups get
+// Package capture fetches snapshots on the server for the tabs and items that need one, so every page gets
 // a copy at once, even when no desktop with the extension is running.
 package capture
 
@@ -22,7 +22,7 @@ type Worker struct {
 	Store *store.Store
 	Page  func(ctx context.Context, url string) ([]byte, error) // downloads a page as one HTML document
 
-	attempts map[string]attempt // item id → failures
+	attempts map[string]attempt // tab or item id → failures
 }
 
 type attempt struct {

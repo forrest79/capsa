@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyChanges, applyOps, doneEntries, domain, emptyState, feedName, feeds, newEntries, groupItems, groups, isSyncableUrl, needsCapture, needsSnapshot, openTabs, recentlyClosed, sharedUrl, tabSections,
+  applyChanges, applyOps, doneEntries, domain, emptyState, feedName, feeds, newEntries, groupItems, groups, isSyncableUrl, needsCapture, needsSnapshot, openTabs, pages, recentlyClosed, sharedUrl, tabSections,
 } from '../../web/static/js/shared/model.js';
 
 const tab = (id, extra = {}) => ({ id, url: `https://${id}.cz/`, title: id, favicon: '', win: '', pos: 0, pinned: false, closed: 0, created: 1, rev: 1, ...extra });
@@ -46,7 +46,7 @@ test('groups and items', () => {
   let s = applyOps(emptyState(), [
     { op: 'group.put', id: 'g1', name: 'One' },
     { op: 'group.put', id: 'g2', name: '  ' },
-    { op: 'group.put', id: 'g3', name: 'Three', offline: true },
+    { op: 'group.put', id: 'g3', name: 'Three' },
     { op: 'item.put', id: 'i1', group: 'g1', url: 'https://a.cz/' },
     { op: 'item.put', id: 'i2', group: 'g1', url: 'https://b.cz/' },
     { op: 'item.put', id: 'i3', group: 'missing', url: 'https://c.cz/' },
@@ -55,13 +55,14 @@ test('groups and items', () => {
   assert.deepEqual(groups(s).map((g) => g.id), ['g1', 'g3']);
   assert.deepEqual(groupItems(s, 'g1').map((i) => i.id), ['i1', 'i2']);
   assert.equal(s.items.i3, undefined);
-  assert.ok(needsSnapshot(s, s.items.i4));
-  assert.ok(!needsSnapshot(s, s.items.i1));
+  assert.ok(needsSnapshot(s.items.i4));
+  s.items.i1 = { ...s.items.i1, snapshot: { captured: 10, size: 1 } };
+  assert.ok(!needsSnapshot(s.items.i1));
 
   s = applyOps(s, [{ op: 'item.recapture', id: 'i1' }], 50);
-  assert.ok(needsSnapshot(s, s.items.i1));
+  assert.ok(needsSnapshot(s.items.i1));
   s.items.i1 = { ...s.items.i1, snapshot: { captured: 60, size: 1 } };
-  assert.ok(!needsSnapshot(s, s.items.i1));
+  assert.ok(!needsSnapshot(s.items.i1));
 
   s = applyOps(s, [{ op: 'item.put', id: 'i2', group: 'g3' }, { op: 'item.put', id: 'i1', url: 'https://other.cz/' }]);
   assert.equal(s.items.i2.group, 'g3');
@@ -101,27 +102,59 @@ test('helpers', () => {
   assert.equal(sharedUrl(p({ url: '', text: 'no link' })), null);
 });
 
+test('tab snapshots: every open tab, reset by navigation, recapture', () => {
+  let s = applyOps(emptyState(), [
+    { op: 'tab.put', id: 'a', url: 'https://a.cz/' },
+    { op: 'tab.put', id: 'b', url: 'https://b.cz/' },
+    { op: 'tab.close', id: 'b' },
+  ], 10);
+  assert.equal(s.tabs.a.snapshot, null);
+  assert.ok(needsSnapshot(s.tabs.a));
+  assert.ok(!needsSnapshot(s.tabs.b)); // closed
+  s.tabs.a = { ...s.tabs.a, snapshot: { captured: 20, size: 1, source: 'extension' } };
+  assert.ok(!needsSnapshot(s.tabs.a));
+  s = applyOps(s, [{ op: 'tab.recapture', id: 'a' }, { op: 'tab.recapture', id: 'b' }], 30);
+  assert.ok(needsSnapshot(s.tabs.a));
+  assert.equal(s.tabs.b.wantSnapshot, 0);
+  s = applyOps(s, [{ op: 'tab.put', id: 'a', title: 'Same page' }], 40);
+  assert.ok(s.tabs.a.snapshot);
+  s = applyOps(s, [{ op: 'tab.put', id: 'a', url: 'https://other.cz/' }], 50);
+  assert.equal(s.tabs.a.snapshot, null);
+});
+
+test('pages: open tabs and items are kept offline', () => {
+  const s = applyOps(emptyState(), [
+    { op: 'tab.put', id: 't1', url: 'https://a.cz/' },
+    { op: 'tab.put', id: 't2', url: 'https://b.cz/' },
+    { op: 'tab.close', id: 't2' },
+    { op: 'group.put', id: 'g', name: 'G' },
+    { op: 'item.put', id: 'i1', group: 'g', url: 'https://c.cz/' },
+    { op: 'item.put', id: 'i2', group: 'g', url: 'https://d.cz/' },
+    { op: 'item.delete', id: 'i2' },
+  ]);
+  assert.deepEqual(pages(s).map((p) => p.id), ['t1', 'i1']);
+});
+
 test('needsCapture: the extension replaces server snapshots', () => {
   const s = applyOps(emptyState(), [
     { op: 'group.put', id: 'g', name: 'G' },
-    { op: 'group.put', id: 'off', name: 'Off', offline: true },
-    { op: 'item.put', id: 'plain', group: 'g', url: 'https://a.cz/' },
-    { op: 'item.put', id: 'srv', group: 'off', url: 'https://b.cz/' },
-    { op: 'item.put', id: 'ext', group: 'off', url: 'https://c.cz/' },
-    { op: 'item.put', id: 'none', group: 'off', url: 'https://d.cz/' },
+    { op: 'item.put', id: 'srv', group: 'g', url: 'https://b.cz/' },
+    { op: 'item.put', id: 'ext', group: 'g', url: 'https://c.cz/' },
+    { op: 'item.put', id: 'none', group: 'g', url: 'https://d.cz/' },
+    { op: 'tab.put', id: 'tab', url: 'https://e.cz/' },
   ]);
-  s.items.plain = { ...s.items.plain, snapshot: { captured: 10, size: 1, source: 'server' } };
   s.items.srv = { ...s.items.srv, snapshot: { captured: 10, size: 1, source: 'server' } };
   s.items.ext = { ...s.items.ext, snapshot: { captured: 10, size: 1, source: 'extension' } };
-  assert.ok(!needsCapture(s, s.items.plain)); // a server copy outside offline groups is enough
-  assert.ok(needsCapture(s, s.items.srv));
-  assert.ok(!needsCapture(s, s.items.ext));
-  assert.ok(needsCapture(s, s.items.none));
-  const r = applyOps(s, [{ op: 'item.recapture', id: 'plain' }], 5);
-  r.items.plain = { ...r.items.plain, snapshot: { captured: 10, size: 1, source: 'server' } };
-  assert.ok(needsCapture(r, r.items.plain)); // recapture asked: the server answered first, the desktop still captures
-  const d = applyOps(s, [{ op: 'item.delete', id: 'srv' }]);
-  assert.ok(!needsCapture(d, d.items.srv));
+  s.tabs.tab = { ...s.tabs.tab, snapshot: { captured: 10, size: 1, source: 'server' } };
+  assert.ok(needsCapture(s.items.srv));
+  assert.ok(!needsCapture(s.items.ext));
+  assert.ok(needsCapture(s.items.none));
+  assert.ok(needsCapture(s.tabs.tab));
+  const r = applyOps(s, [{ op: 'item.recapture', id: 'ext' }], 20);
+  assert.ok(needsCapture(r.items.ext));
+  const d = applyOps(s, [{ op: 'item.delete', id: 'srv' }, { op: 'tab.close', id: 'tab' }]);
+  assert.ok(!needsCapture(d.items.srv));
+  assert.ok(!needsCapture(d.tabs.tab));
 });
 
 test('feeds and entries', () => {

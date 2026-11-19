@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { device, login, main, swipe, unique } from './helpers.js';
+import { controlled, device, login, main, pages, swipe, unique } from './helpers.js';
 
 test('tabs from the desktop appear by window and live', async ({ page }) => {
   const desk = await device();
@@ -100,4 +100,39 @@ test('select tabs, save them to a new group and close them', async ({ page }) =>
   await page.getByRole('link', { name: 'Groups' }).click();
   await main(page).getByRole('link', { name: new RegExp(group) }).click();
   await expect(main(page).getByRole('list', { name: group }).getByRole('listitem')).toHaveCount(2);
+});
+
+test('open tabs: the server saves a copy, readable offline; closing removes it from the device', async ({ page, context }) => {
+  const web = await pages();
+  const desk = await device();
+  const a = unique('ta');
+  await desk.ops({ op: 'tab.put', id: a, url: web.page(a), title: `Copied ${a}` });
+  await expect.poll(async () => (await desk.tab(a)).snapshot?.source, { timeout: 15_000 }).toBe('server');
+  await login(page);
+  await controlled(page);
+  const read = main(page).getByRole('link', { name: `Read Copied ${a} offline` });
+  await expect(read).toBeVisible();
+  const cached = () => page.evaluate(async () => (await (await caches.open('capsa-snapshots')).keys()).map((r) => new URL(r.url).pathname));
+  await expect.poll(cached).toContain(`/api/snapshots/${a}`);
+  await page.goto('/#/settings');
+  await expect(main(page).getByText(/Offline: \d+ of \d+ on this device/)).toBeVisible();
+  await page.goto('/#/tabs');
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('#status')).toHaveText(/Offline/);
+  await read.click();
+  await expect(page.frameLocator('.reader iframe').getByRole('heading', { name: `Content of ${a}` })).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await context.setOffline(false);
+
+  // capture again from the menu: a new server copy
+  const captured = (await desk.tab(a)).snapshot.captured;
+  await page.getByRole('button', { name: `More actions for Copied ${a}` }).click();
+  await page.getByRole('button', { name: 'Capture again' }).click();
+  await expect.poll(async () => (await desk.tab(a)).snapshot.captured).toBeGreaterThan(captured);
+
+  await desk.ops({ op: 'tab.close', id: a });
+  await expect.poll(cached).not.toContain(`/api/snapshots/${a}`);
+  await web.close();
 });

@@ -40,11 +40,16 @@ const test = base.extend({
 const browserTabs = (sw) => sw.evaluate(async () => (await chrome.tabs.query({})).map((t) => ({ id: t.id, url: t.url || t.pendingUrl, windowId: t.windowId, discarded: t.discarded })));
 const urls = async (sw) => (await browserTabs(sw)).map((t) => t.url);
 
-// Tests share the server: every test starts with an empty session (a new browser would open all its tabs).
+// Tests share the server: every test starts with an empty session (a new browser would open all its tabs)
+// and no groups (the extension would capture all their pages).
 async function emptySession() {
   const desk = await device('Phone');
-  const open = (await desk.state()).tabs.filter((t) => !t.closed);
-  if (open.length) await desk.ops(...open.map((t) => ({ op: 'tab.close', id: t.id })));
+  const st = await desk.state();
+  const ops = [
+    ...st.tabs.filter((t) => !t.closed).map((t) => ({ op: 'tab.close', id: t.id })),
+    ...st.groups.filter((g) => !g.deleted).map((g) => ({ op: 'group.delete', id: g.id })),
+  ];
+  if (ops.length) await desk.ops(...ops);
   return desk;
 }
 
@@ -155,14 +160,14 @@ test('closing the last window keeps the tabs in the session', async ({ context, 
   expect((await desk.tab(id)).closed).toBe(0);
 });
 
-test('saving to an offline group captures the page; the capture queue loads pages that are not open', async ({ context, sw }) => {
+test('saving to a group captures the page; the capture queue loads pages that are not open', async ({ context, sw }) => {
   const desk = await emptySession();
   const page = context.pages()[0] || await context.newPage();
   const s = unique('save');
   await page.goto(`https://${s}.example/`);
   await connect(context, sw);
   const gid = unique('g');
-  await desk.ops({ op: 'group.put', id: gid, name: `Offline ${gid}`, offline: true });
+  await desk.ops({ op: 'group.put', id: gid, name: `Saved ${gid}` });
   await expect.poll(() => sw.evaluate((id) => Boolean(engine.sync.view().groups[id]), gid)).toBe(true);
 
   await page.bringToFront();
@@ -183,13 +188,32 @@ test('saving to an offline group captures the page; the capture queue loads page
   await expect.poll(() => urls(sw)).not.toContain(`https://${other}.example/`);
 });
 
+test('open tabs are captured from the browser, again after navigating', async ({ context, sw }) => {
+  const desk = await emptySession();
+  const page = context.pages()[0] || await context.newPage();
+  const a = unique('cap');
+  await page.goto(`https://${a}.example/`);
+  await connect(context, sw);
+  const tabOf = async (url) => (await desk.state()).tabs.find((t) => !t.closed && t.url === url);
+  await expect.poll(async () => (await tabOf(`https://${a}.example/`))?.snapshot?.source, { timeout: 20_000 }).toBe('extension');
+  const id = (await tabOf(`https://${a}.example/`)).id;
+  expect(await (await desk.api.get(`/api/snapshots/${id}`)).text()).toContain(`Content of ${a}.example`);
+
+  // the same tab on another page gets a new snapshot of that page
+  const b = unique('nav');
+  await page.goto(`https://${b}.example/`);
+  await expect.poll(async () => (await desk.tab(id)).url).toBe(`https://${b}.example/`);
+  await expect.poll(async () => (await desk.tab(id)).snapshot?.source, { timeout: 20_000 }).toBe('extension');
+  expect(await (await desk.api.get(`/api/snapshots/${id}`)).text()).toContain(`Content of ${b}.example`);
+});
+
 test("the extension replaces the server's copy with its own capture", async ({ context, sw }) => {
   const web = await pages();
   const desk = await emptySession();
   const gid = unique('g');
   const iid = unique('i');
   await desk.ops(
-    { op: 'group.put', id: gid, name: `Offline ${gid}`, offline: true },
+    { op: 'group.put', id: gid, name: `Pages ${gid}` },
     { op: 'item.put', id: iid, group: gid, url: web.page(iid), title: 'Server first' },
   );
   const source = async () => (await desk.state()).items.find((i) => i.id === iid)?.snapshot?.source;

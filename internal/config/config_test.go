@@ -20,7 +20,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.Title != "Capsa" || cfg.Listen != "127.0.0.1:8080" || cfg.MaxSnapshotMB != 50 || cfg.RetentionDays != 30 || cfg.InsecureCookie ||
-		!cfg.ServerSnapshots || cfg.AllowPrivateNetworks {
+		cfg.AllowPrivateNetworks {
 		t.Errorf("cfg = %+v", cfg)
 	}
 }
@@ -30,10 +30,10 @@ func TestFull(t *testing.T) {
 		"maxSnapshotMB": 5, "retentionDays": 7, "insecureCookie": true, "serverSnapshots": false, "allowPrivateNetworks": true,
 		"postgres": "postgres://u@h/db"}`)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal(err) // serverSnapshots is ignored, but still accepted (older config files)
 	}
 	if cfg.Title != "Tabs" || cfg.Listen != ":9000" || cfg.MaxSnapshotMB != 5 || cfg.RetentionDays != 7 || !cfg.InsecureCookie ||
-		cfg.ServerSnapshots || !cfg.AllowPrivateNetworks || cfg.Postgres != "postgres://u@h/db" {
+		!cfg.AllowPrivateNetworks || cfg.Postgres != "postgres://u@h/db" {
 		t.Errorf("cfg = %+v", cfg)
 	}
 }

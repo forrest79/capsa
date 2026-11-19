@@ -5,7 +5,7 @@ Your desktop Chrome tabs, synchronized with your phone, and back again.
 - **Synchronized tabs:** the browser extension mirrors the tabs of desktop Chrome to your server. The phone app shows them by window. Tap a tab to open it in Chrome. Close a tab on the phone and it closes on the desktop. Add a page on the phone (*Share → Capsa*, or **+**) and it opens on the desktop.
 - **Recently closed:** closed tabs are kept for 30 days and can be restored from any device.
 - **Groups:** save tabs into named groups (from the extension popup, the right-click menu, or the phone), optionally closing them. Open a whole group as tabs again.
-- **Offline reading:** mark a group *Available offline*. The server saves a copy of every page at once (no desktop needed). The desktop extension then replaces it with the page as rendered in the browser (logged-in content too). The phone stores the snapshots, so they can be read without a connection.
+- **Offline reading:** every open tab and every page saved in a group is kept offline, nothing to set up. The server saves a copy of every page at once (no desktop needed). The desktop extension then replaces it with the page as rendered in the browser (logged-in content too). The phone stores the snapshots, so they can be read without a connection (📄).
 - **RSS reader:** add RSS/Atom feeds (or import an OPML file) in the *RSS* part of the app. *Refresh* fetches them on the server; add new links to your tabs or to a group one by one, or dismiss them.
 - **History (optional):** with PostgreSQL configured, every version of every tab, page, group, feed and entry is kept forever, also after closed and deleted things are cleaned up. The app's *History* screen searches it.
 - **Single user, self-hosted:** one Go binary, data in a JSON file and snapshot files.
@@ -142,7 +142,7 @@ On the server itself: build, then `sudo install -m 755 bin/capsa /usr/local/bin/
 
 When you connect, the browser's tabs and the server's tabs are merged: tabs from your other devices open in this browser.
 
-The popup (toolbar icon) shows the status and lets you save the current, selected or all tabs of the window to a group (optionally closing them). It also lists groups (open, offline switch) and recently closed tabs, and can pause synchronization. Right-click a page or a link: *Save to group ▸*.
+The popup (toolbar icon) shows the status and lets you save the current, selected or all tabs of the window to a group (optionally closing them). It also lists groups (open, number of captured pages) and recently closed tabs, and can pause synchronization. Right-click a page or a link: *Save to group ▸*.
 
 ### Phone: the web app
 
@@ -160,7 +160,6 @@ Open the server's address in Chrome on Android, log in, and choose *Add to Home 
 | `username`, `passwordHash` | — | login (`capsa hash-password`) |
 | `maxSnapshotMB` | `50` | size limit of one page snapshot (keep nginx `client_max_body_size` at twice this) |
 | `retentionDays` | `30` | how long closed tabs and deleted groups/pages are kept |
-| `serverSnapshots` | `true` | the server fetches a copy of pages in offline groups itself (pages behind a login or built by JavaScript come out incomplete until the extension captures them) |
 | `allowPrivateNetworks` | `false` | let the server fetch pages from `localhost` and private addresses (your LAN); otherwise only public addresses are reached |
 | `postgres` | `""` | connection string of the history archive, e.g. `host=/var/run/postgresql dbname=capsa sslmode=disable` (local socket, no password) or `postgres://capsa:secret@db.example.com/capsa?sslmode=require`; empty = no history |
 | `insecureCookie` | `false` | allow the session cookie over plain HTTP (development only) |

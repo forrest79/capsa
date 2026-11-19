@@ -39,7 +39,7 @@ test('create, rename, open as tabs, remove an item, delete a group', async ({ pa
   await expect.poll(async () => (await desk.state()).groups.find((x) => x.id === gid).deleted).toBeGreaterThan(0);
 });
 
-test('offline group: snapshots are downloaded and readable offline', async ({ page, context }) => {
+test('pages in groups: snapshots are downloaded and readable offline', async ({ page, context }) => {
   const desk = await device();
   const gid = unique('og');
   const item = unique('oi');
@@ -54,12 +54,13 @@ test('offline group: snapshots are downloaded and readable offline', async ({ pa
 
   await login(page, `#/group/${gid}`);
   await controlled(page);
-  await page.getByLabel('Available offline').check();
-  await expect(main(page).getByText('1 of 2 on this device · 1 waiting for capture')).toBeVisible();
-  await expect.poll(async () => (await desk.state()).groups.find((g) => g.id === gid).offline).toBe(true);
-  // the extension would ask for the capture; here the desktop uploads it
+  await expect(main(page).getByText('Offline: 1 of 2 on this device · 1 waiting for capture')).toBeVisible();
+  // the extension would capture it; here the desktop uploads it
   await desk.api.put(`/api/snapshots/${other}`, { data: mhtml('<p>second</p>') });
-  await expect(main(page).getByText('2 of 2 on this device')).toBeVisible();
+  await expect(main(page).getByText('Offline: 2 of 2 on this device')).toBeVisible();
+  await page.goto('/#/groups');
+  await expect(main(page).getByRole('link', { name: new RegExp(`Offline ${gid}`) })).toContainText('✓ Offline');
+  await page.goto(`/#/group/${gid}`);
 
   await context.setOffline(true);
   await page.reload();
@@ -70,12 +71,13 @@ test('offline group: snapshots are downloaded and readable offline', async ({ pa
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(main(page).getByRole('heading', { name: `Offline ${gid}` })).toBeVisible();
 
-  // turning offline off removes the snapshots from the device
+  // a removed page is removed from the device
   await context.setOffline(false);
-  await page.getByLabel('Available offline').uncheck();
   const cached = () => page.evaluate(async () => (await (await caches.open('capsa-snapshots')).keys()).map((r) => new URL(r.url).pathname));
-  await expect.poll(cached).not.toContain(`/api/snapshots/${item}`);
+  await expect.poll(cached).toContain(`/api/snapshots/${other}`);
+  await desk.ops({ op: 'item.delete', id: other });
   await expect.poll(cached).not.toContain(`/api/snapshots/${other}`);
+  expect(await cached()).toContain(`/api/snapshots/${item}`);
 });
 
 test('changes made offline are sent when back online', async ({ page, context }) => {
@@ -95,7 +97,7 @@ test('changes made offline are sent when back online', async ({ page, context })
   await expect(page.locator('#status')).toHaveText('Online');
 });
 
-test('the server saves a copy of pages in offline groups without the extension', async ({ page }) => {
+test('the server saves a copy of every page in a group without the extension', async ({ page }) => {
   const web = await pages();
   const desk = await device();
   const gid = unique('sg');
@@ -105,8 +107,7 @@ test('the server saves a copy of pages in offline groups without the extension',
     { op: 'item.put', id: item, group: gid, url: web.page(item), title: `Server page ${item}` },
   );
   await login(page, `#/group/${gid}`);
-  await page.getByLabel('Available offline').check();
-  await expect(main(page).getByText("1 of 1 on this device · 1 as the server's copy")).toBeVisible();
+  await expect(main(page).getByText("Offline: 1 of 1 on this device · 1 as the server's copy")).toBeVisible();
   await expect(main(page).locator(`li[data-id="${item}"]`)).toContainText("server copy");
   await page.getByRole('link', { name: `Read Server page ${item} offline` }).click();
   const heading = page.frameLocator('.reader iframe').getByRole('heading', { name: `Content of ${item}` });

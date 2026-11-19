@@ -1,5 +1,5 @@
 // The synchronized open tabs: sections per desktop window, filter, close (swipe or ×, with undo),
-// select mode (close / save to group), add a URL, recently closed.
+// offline copy (📄), select mode (close / save to group), add a URL, recently closed.
 
 import { choose, favicon, h, openUrl, prompt, swipeRow, toast } from '../dom.js';
 import { domain, isSyncableUrl, recentlyClosed, tabSections, uuid } from '../shared/model.js';
@@ -68,6 +68,8 @@ function tabRow(ctx, t) {
   const row = h('li', { class: 'row' + (selected.has(t.id) ? ' selected' : ''), 'data-id': t.id },
     selecting && h('input', { type: 'checkbox', checked: selected.has(t.id), 'aria-label': `Select ${t.title || t.url}`, onchange: () => toggle(ctx, t.id) }),
     main,
+    !selecting && ctx.offline.readable(t) &&
+      h('a', { class: 'button', href: `#/read/${t.id}`, 'aria-label': `Read ${t.title || t.url} offline`, title: 'Read the snapshot' }, '📄'),
     !selecting && h('button', { class: 'icon', 'aria-label': `More actions for ${t.title || t.url}`, title: 'More', onclick: () => tabMenu(ctx, t) }, '⋮'),
     !selecting && h('button', { class: 'icon', 'aria-label': `Close ${t.title || t.url}`, title: 'Close', onclick: () => closeTabs(ctx, [t.id]) }, '✕'));
   if (!selecting) {
@@ -93,11 +95,18 @@ function toggle(ctx, id) {
 async function tabMenu(ctx, t) {
   const action = await choose(t.title || domain(t.url), [
     { label: 'Open', value: 'open' },
+    t.snapshot && { label: 'Read the snapshot', value: 'read' },
     { label: 'Save to group…', value: 'save' },
     { label: 'Copy link', value: 'copy' },
+    { label: t.snapshot ? 'Capture again' : 'Capture', value: 'capture' },
     { label: 'Close', value: 'close', danger: true },
-  ]);
+  ].filter(Boolean));
   if (action === 'open') openUrl(t.url);
+  if (action === 'read') location.hash = `#/read/${t.id}`;
+  if (action === 'capture') {
+    await ctx.enqueue({ op: 'tab.recapture', id: t.id });
+    toast('The page will be captured again.');
+  }
   if (action === 'save') saveTabs(ctx, [t.id]);
   if (action === 'copy') navigator.clipboard?.writeText(t.url).then(() => toast('Link copied'), () => {});
   if (action === 'close') closeTabs(ctx, [t.id]);

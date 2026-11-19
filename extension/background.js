@@ -80,7 +80,6 @@ async function handle(msg) {
     }
     case 'cancelPending': return chrome.storage.session.remove('pendingSave');
     case 'openGroup': needSync(); return engine.openGroup(msg);
-    case 'groupOffline': needSync(); return engine.sync.enqueue({ op: 'group.put', id: msg.id, offline: msg.offline });
     case 'restore': needSync(); return engine.sync.enqueue({ op: 'tab.restore', id: msg.id });
     default: throw new Error('unknown message ' + msg.type);
   }

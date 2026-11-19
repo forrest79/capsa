@@ -1,5 +1,5 @@
 // Package store keeps the synchronized state (tabs, windows, groups, items, devices) in one JSON file
-// and page snapshots in files next to it.
+// and page snapshots (of tabs and items) in files next to it.
 //
 // Every change gets the next global revision; clients pull the records changed since the revision they know.
 package store
@@ -28,11 +28,12 @@ type Tab struct {
 	Win     string  `json:"win"` // window id; "" for tabs added on the phone and not opened on a desktop yet
 	Pos     float64 `json:"pos"`
 	Pinned  bool    `json:"pinned"`
-	Closed  int64   `json:"closed"` // unix ms; 0 = open
-	Created int64   `json:"created"`
-	Updated int64   `json:"updated"`
-	Rev     int64   `json:"rev"`
-	By      string  `json:"by"` // device id of the last change
+	Page
+	Closed  int64  `json:"closed"` // unix ms; 0 = open
+	Created int64  `json:"created"`
+	Updated int64  `json:"updated"`
+	Rev     int64  `json:"rev"`
+	By      string `json:"by"` // device id of the last change
 }
 
 // Window is a desktop browser window.
@@ -49,7 +50,6 @@ type Group struct {
 	ID      string  `json:"id"`
 	Name    string  `json:"name"`
 	Pos     float64 `json:"pos"`
-	Offline bool    `json:"offline"`
 	Deleted int64   `json:"deleted"`
 	Created int64   `json:"created"`
 	Updated int64   `json:"updated"`
@@ -57,7 +57,13 @@ type Group struct {
 	By      string  `json:"by"`
 }
 
-// Snapshot describes the stored offline copy of an item's page.
+// Page is the offline copy of a tab's or an item's page. Every open tab and every item gets a snapshot.
+type Page struct {
+	Snapshot     *Snapshot `json:"snapshot"`
+	WantSnapshot int64     `json:"wantSnapshot"` // a new capture is wanted when newer than Snapshot.Captured
+}
+
+// Snapshot describes the stored offline copy of a page.
 type Snapshot struct {
 	Size     int64  `json:"size"`
 	Captured int64  `json:"captured"`
@@ -72,19 +78,18 @@ const (
 
 // Item is a page saved in a group.
 type Item struct {
-	ID           string    `json:"id"`
-	Group        string    `json:"group"`
-	URL          string    `json:"url"`
-	Title        string    `json:"title"`
-	Favicon      string    `json:"favicon"`
-	Pos          float64   `json:"pos"`
-	Snapshot     *Snapshot `json:"snapshot"`
-	WantSnapshot int64     `json:"wantSnapshot"` // a new capture is wanted when newer than Snapshot.Captured
-	Deleted      int64     `json:"deleted"`
-	Created      int64     `json:"created"`
-	Updated      int64     `json:"updated"`
-	Rev          int64     `json:"rev"`
-	By           string    `json:"by"`
+	ID      string  `json:"id"`
+	Group   string  `json:"group"`
+	URL     string  `json:"url"`
+	Title   string  `json:"title"`
+	Favicon string  `json:"favicon"`
+	Pos     float64 `json:"pos"`
+	Page
+	Deleted int64  `json:"deleted"`
+	Created int64  `json:"created"`
+	Updated int64  `json:"updated"`
+	Rev     int64  `json:"rev"`
+	By      string `json:"by"`
 }
 
 // Device is one login (a browser extension or the web app).
@@ -338,6 +343,7 @@ func (s *Store) purgeLocked() bool {
 	for id, t := range s.tabs {
 		if t.Closed != 0 && t.Closed < limit {
 			delete(s.tabs, id)
+			os.Remove(s.snapshotPath(id))
 			emptied[t.Win] = true
 			drop(t.Rev)
 		}

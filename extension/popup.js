@@ -1,4 +1,4 @@
-// Popup: status, save tabs to a group, groups (open, offline), recently closed, pause.
+// Popup: status, save tabs to a group, groups (open, captured pages), recently closed, pause.
 
 const $ = (id) => document.getElementById(id);
 const send = async (msg) => {
@@ -52,7 +52,7 @@ async function render() {
   const select = $('group');
   const previous = select.value;
   select.replaceChildren(
-    ...summary.groups.map((g) => h('option', { value: g.id }, g.name + (g.offline ? ' (offline)' : ''))),
+    ...summary.groups.map((g) => h('option', { value: g.id }, g.name)),
     h('option', { value: '' }, 'New group…'));
   select.value = summary.groups.some((g) => g.id === previous) ? previous : (summary.groups[0]?.id || '');
   $('new-group-row').hidden = select.value !== '';
@@ -60,9 +60,7 @@ async function render() {
 
   $('groups').replaceChildren(...(summary.groups.length ? summary.groups.map((g) => h('li', {},
     h('span', { class: 'name', title: g.name }, g.name, h('span', { class: 'muted' }, ` · ${g.count}`,
-      g.offline ? ` · ${g.captured}/${g.count} captured${g.failed ? `, ${g.failed} failed` : ''}` : '')),
-    h('label', { class: 'check muted', title: 'Available offline on the phone' },
-      h('input', { type: 'checkbox', checked: g.offline, 'aria-label': `Offline ${g.name}`, onchange: (e) => send({ type: 'groupOffline', id: g.id, offline: e.target.checked }).then(render) }), 'offline'),
+      g.count ? ` · ${g.captured}/${g.count} captured${g.failed ? `, ${g.failed} failed` : ''}` : '')),
     h('button', { title: 'Open the pages in this window', onclick: () => send({ type: 'openGroup', id: g.id }) }, 'Open'),
     h('button', { title: 'Open the pages in a new window', 'aria-label': `Open ${g.name} in a new window`, onclick: () => send({ type: 'openGroup', id: g.id, newWindow: true }) }, '⧉')))
     : [h('li', { class: 'muted' }, 'No groups yet.')]));
