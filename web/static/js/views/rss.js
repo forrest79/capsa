@@ -124,7 +124,8 @@ const stateOps = (entries, state) => entries.map((e) => ({ op: 'entry.state', id
 
 async function addToTabs(ctx, e) {
   const id = uuid();
-  await ctx.enqueue({ op: 'tab.put', id, url: e.url, title: e.title, win: '' }, ...stateOps([e], 'added'));
+  // saved offline right away: picked to be read later, maybe without a connection
+  await ctx.enqueue({ op: 'tab.put', id, url: e.url, title: e.title, win: '' }, { op: 'tab.recapture', id }, ...stateOps([e], 'added'));
   toast('Added to tabs', { action: { label: 'Undo', run: () => ctx.enqueue({ op: 'tab.close', id }, ...stateOps([e], 'new')) } });
 }
 

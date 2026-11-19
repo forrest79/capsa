@@ -45,10 +45,10 @@ test('add a feed, refresh, add entries to tabs and a group, dismiss with undo', 
   await expect(entries.getByRole('listitem')).toHaveCount(3);
   await expect(entries).toContainText(`About Entry 1 ${name}`);
 
-  // add to tabs: a tab from the phone, the entry is done
+  // add to tabs: a tab from the phone, saved offline, the entry is done
   await page.getByRole('button', { name: `Add Entry 1 ${name} to tabs` }).click();
   await expect(entries.getByRole('listitem')).toHaveCount(2);
-  await expect.poll(async () => (await desk.state()).tabs.some((t) => t.url === items[0].link && !t.closed && t.win === '')).toBe(true);
+  await expect.poll(async () => (await desk.state()).tabs.some((t) => t.url === items[0].link && !t.closed && t.win === '' && t.wantSnapshot > 0)).toBe(true);
   await expect.poll(async () => (await desk.state()).entries.find((e) => e.url === items[0].link).state).toBe('added');
 
   // save to a new group
@@ -113,7 +113,7 @@ test('entries show preview images; swipe left adds to tabs (or saves to a group,
   await swipe(row(2), -0.6);
   await expect(rows).toHaveCount(1);
   await expect(page.locator('.toast', { hasText: 'Added to tabs' })).toBeVisible();
-  await expect.poll(async () => (await desk.state()).tabs.some((t) => t.url === items[2].link && !t.closed && t.win === '')).toBe(true);
+  await expect.poll(async () => (await desk.state()).tabs.some((t) => t.url === items[2].link && !t.closed && t.win === '' && t.wantSnapshot > 0)).toBe(true);
 
   // in Settings, swipe left can save to a group instead (kept on this device)
   await page.goto('/#/settings');
