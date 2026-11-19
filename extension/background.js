@@ -68,6 +68,7 @@ async function handle(msg) {
     case 'settings': return engine.setSettings(msg.settings);
     case 'syncNow': needSync(); engine.sync.reconnect(); return engine.sync.flush();
     case 'saveTabs': needSync(); return engine.saveTabs(msg);
+    case 'saveTabOffline': needSync(); return engine.saveTabOffline();
     case 'saveUrl': {
       needSync();
       let groupId = msg.groupId;

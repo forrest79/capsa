@@ -57,7 +57,8 @@ type Group struct {
 	By      string  `json:"by"`
 }
 
-// Page is the offline copy of a tab's or an item's page. Every open tab and every item gets a snapshot.
+// Page is the offline copy of a tab's or an item's page. Every item gets a snapshot; a tab only when saving it
+// offline was asked for (WantSnapshot set by tab.recapture; cleared when the tab navigates elsewhere).
 type Page struct {
 	Snapshot     *Snapshot `json:"snapshot"`
 	WantSnapshot int64     `json:"wantSnapshot"` // a new capture is wanted when newer than Snapshot.Captured

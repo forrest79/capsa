@@ -102,14 +102,20 @@ test('select tabs, save them to a new group and close them', async ({ page }) =>
   await expect(main(page).getByRole('list', { name: group }).getByRole('listitem')).toHaveCount(2);
 });
 
-test('open tabs: the server saves a copy, readable offline; closing removes it from the device', async ({ page, context }) => {
+test('a tab saved offline: the server saves a copy, readable offline; closing removes it from the device', async ({ page, context }) => {
   const web = await pages();
   const desk = await device();
   const a = unique('ta');
   await desk.ops({ op: 'tab.put', id: a, url: web.page(a), title: `Copied ${a}` });
-  await expect.poll(async () => (await desk.tab(a)).snapshot?.source, { timeout: 15_000 }).toBe('server');
   await login(page);
   await controlled(page);
+  // tabs are not saved until asked for
+  await page.waitForTimeout(1000);
+  expect((await desk.tab(a)).snapshot).toBe(null);
+  await page.getByRole('button', { name: `More actions for Copied ${a}` }).click();
+  await page.getByRole('button', { name: 'Save offline' }).click();
+  await expect(page.getByText('The page will be saved offline.')).toBeVisible();
+  await expect.poll(async () => (await desk.tab(a)).snapshot?.source, { timeout: 15_000 }).toBe('server');
   const read = main(page).getByRole('link', { name: `Read Copied ${a} offline` });
   await expect(read).toBeVisible();
   const cached = () => page.evaluate(async () => (await (await caches.open('capsa-snapshots')).keys()).map((r) => new URL(r.url).pathname));

@@ -1,8 +1,8 @@
 // The synchronized open tabs: sections per desktop window, filter, close (swipe or ×, with undo),
-// offline copy (📄), select mode (close / save to group), add a URL, recently closed.
+// save offline on request (⋮, then 📄 reads the copy), select mode (close / save to group), add a URL, recently closed.
 
 import { choose, favicon, h, openUrl, prompt, swipeRow, toast } from '../dom.js';
-import { domain, isSyncableUrl, recentlyClosed, tabSections, uuid } from '../shared/model.js';
+import { domain, isSyncableUrl, recentlyClosed, savedOffline, tabSections, uuid } from '../shared/model.js';
 import { pickGroup, saveOps } from './pick.js';
 
 let filter = '';
@@ -64,7 +64,8 @@ function tabRow(ctx, t) {
       e.preventDefault();
       toggle(ctx, t.id);
     } },
-  favicon(t), h('span', { class: 'text' }, h('span', { class: 'title' }, t.title || t.url), h('span', { class: 'sub' }, domain(t.url))));
+  favicon(t), h('span', { class: 'text' }, h('span', { class: 'title' }, t.title || t.url),
+    h('span', { class: 'sub' }, domain(t.url) + (savedOffline(t) && !t.snapshot ? ' · saving offline…' : ''))));
   const row = h('li', { class: 'row' + (selected.has(t.id) ? ' selected' : ''), 'data-id': t.id },
     selecting && h('input', { type: 'checkbox', checked: selected.has(t.id), 'aria-label': `Select ${t.title || t.url}`, onchange: () => toggle(ctx, t.id) }),
     main,
@@ -98,14 +99,14 @@ async function tabMenu(ctx, t) {
     t.snapshot && { label: 'Read the snapshot', value: 'read' },
     { label: 'Save to group…', value: 'save' },
     { label: 'Copy link', value: 'copy' },
-    { label: t.snapshot ? 'Capture again' : 'Capture', value: 'capture' },
+    { label: t.snapshot ? 'Capture again' : 'Save offline', value: 'capture' },
     { label: 'Close', value: 'close', danger: true },
   ].filter(Boolean));
   if (action === 'open') openUrl(t.url);
   if (action === 'read') location.hash = `#/read/${t.id}`;
   if (action === 'capture') {
     await ctx.enqueue({ op: 'tab.recapture', id: t.id });
-    toast('The page will be captured again.');
+    toast(t.snapshot ? 'The page will be captured again.' : 'The page will be saved offline.');
   }
   if (action === 'save') saveTabs(ctx, [t.id]);
   if (action === 'copy') navigator.clipboard?.writeText(t.url).then(() => toast('Link copied'), () => {});

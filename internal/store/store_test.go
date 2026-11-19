@@ -297,10 +297,13 @@ func TestTabSnapshots(t *testing.T) {
 	if s.tabs["t"].WantSnapshot <= s.tabs["t"].Snapshot.Captured {
 		t.Error("recapture not recorded")
 	}
-	// navigating to another page drops the snapshot
+	// navigating to another page drops the snapshot and the request to keep it offline
 	apply(t, s, Op{Op: "tab.put", ID: "t", URL: ptr("https://b.cz/")})
-	if s.tabs["t"].Snapshot != nil {
+	if s.tabs["t"].Snapshot != nil || s.tabs["t"].WantSnapshot != 0 {
 		t.Error("snapshot kept for another URL")
+	}
+	if len(s.WantedSnapshots()) != 0 {
+		t.Error("the new page is wanted without a request")
 	}
 	// purging the closed tab removes its file
 	s.SaveSnapshot("d", "t", []byte("<p>b</p>"))
@@ -329,7 +332,14 @@ func TestServerSnapshots(t *testing.T) {
 		}
 		return out
 	}
-	// every item and every open tab, items first
+	// every item; a tab only when saving it offline is asked for (not when closed), after the items
+	if got := ids(); !slices.Equal(got, []string{"i1 https://a.cz/", "i2 https://b.cz/"}) {
+		t.Errorf("wanted = %v", got)
+	}
+	if _, err := s.SaveServerSnapshot("t1", "https://c.cz/", []byte("x")); err != ErrStale {
+		t.Errorf("tab not saved offline: %v", err)
+	}
+	apply(t, s, Op{Op: "tab.recapture", ID: "t1"})
 	if got := ids(); !slices.Equal(got, []string{"i1 https://a.cz/", "i2 https://b.cz/", "t1 https://c.cz/"}) {
 		t.Errorf("wanted = %v", got)
 	}

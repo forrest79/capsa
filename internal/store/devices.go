@@ -84,6 +84,7 @@ type page struct {
 	id    string
 	url   string
 	live  bool // an open tab, an item not deleted
+	asked bool // a tab: kept offline only when asked for (tab.recapture); items always are
 	touch func(now, rev int64, by string)
 }
 
@@ -93,18 +94,24 @@ func (s *Store) pageLocked(id string) (page, bool) {
 		return page{}, false
 	}
 	if t := s.tabs[id]; t != nil {
-		return page{&t.Page, id, t.URL, t.Closed == 0, func(now, rev int64, by string) { t.Updated, t.Rev, t.By = now, rev, by }}, true
+		return page{&t.Page, id, t.URL, t.Closed == 0, true, func(now, rev int64, by string) { t.Updated, t.Rev, t.By = now, rev, by }}, true
 	}
 	if it := s.items[id]; it != nil {
-		return page{&it.Page, id, it.URL, it.Deleted == 0, func(now, rev int64, by string) { it.Updated, it.Rev, it.By = now, rev, by }}, true
+		return page{&it.Page, id, it.URL, it.Deleted == 0, false, func(now, rev int64, by string) { it.Updated, it.Rev, it.By = now, rev, by }}, true
 	}
 	return page{}, false
 }
 
-// wants is the rule of needsSnapshot in model.js: a live page without a snapshot, or with a recapture
-// asked for after the last snapshot.
+// wants is the rule of needsSnapshot in model.js: a live item without a snapshot, a live tab saved offline
+// without one, or a capture asked for after the last snapshot.
 func (p page) wants() bool {
-	return p.live && (p.Snapshot == nil || p.WantSnapshot > p.Snapshot.Captured)
+	if !p.live {
+		return false
+	}
+	if p.Snapshot == nil {
+		return !p.asked || p.WantSnapshot != 0
+	}
+	return p.WantSnapshot > p.Snapshot.Captured
 }
 
 // SaveSnapshot stores the snapshot HTML of a tab or an item captured by a device (the extension).
@@ -155,8 +162,7 @@ type SnapshotRequest struct {
 	Want int64 // the WantSnapshot when it was queued
 }
 
-// WantedSnapshots lists the items, then the open tabs, that need a snapshot: without one,
-// or with a recapture asked for after the last snapshot.
+// WantedSnapshots lists the items, then the open tabs saved offline, that need a snapshot.
 func (s *Store) WantedSnapshots() []SnapshotRequest {
 	s.mu.Lock()
 	defer s.mu.Unlock()

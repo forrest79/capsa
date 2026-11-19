@@ -111,10 +111,10 @@ func TestRun(t *testing.T) {
 	done := make(chan struct{})
 	go func() { w.Run(ctx); close(done) }()
 	waitFor(t, func() bool { return item(st, "ok").Snapshot != nil && item(st, "bad").Snapshot != nil })
-	// a new item and a new tab are captured after the change
+	// a new item is captured after the change; a tab once saving it offline is asked for
 	st.Apply("d", []store.Op{{Op: "item.put", ID: "new", Group: ptr("g"), URL: ptr("https://new.cz/")}})
 	waitFor(t, func() bool { return item(st, "new").Snapshot != nil })
-	st.Apply("d", []store.Op{{Op: "tab.put", ID: "t", URL: ptr("https://tab.cz/")}})
+	st.Apply("d", []store.Op{{Op: "tab.put", ID: "t", URL: ptr("https://tab.cz/")}, {Op: "tab.recapture", ID: "t"}})
 	waitFor(t, func() bool { return tab(st, "t").Snapshot != nil })
 	cancel()
 	<-done

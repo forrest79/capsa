@@ -53,7 +53,7 @@ export function applyOps(state, ops, now = Date.now()) {
           if (!isSyncableUrl(op.url)) break;
           t = s.tabs[op.id] = { id: op.id, url: '', title: '', favicon: '', win: '', pinned: false, snapshot: null, wantSnapshot: 0, closed: 0, created: now, pos: maxPos(Object.values(s.tabs)) + 1 };
         }
-        if (op.url && t.url && op.url !== t.url) t.snapshot = null;
+        if (op.url && t.url && op.url !== t.url) Object.assign(t, { snapshot: null, wantSnapshot: 0 });
         set(t, op, ['url', 'title', 'favicon', 'win', 'pinned', 'pos']);
         t.updated = now;
         break;
@@ -162,12 +162,17 @@ export function groupItems(state, groupId) {
   return Object.values(state.items).filter((i) => i.group === groupId && !i.deleted).sort(byPos);
 }
 
-// Every open tab and every item gets a snapshot (an offline copy of its page).
+// Every item gets a snapshot (an offline copy of its page); a tab only when saving it offline was asked for
+// (tab.recapture sets wantSnapshot; navigating elsewhere clears it).
 const live = (page) => !page.deleted && !page.closed;
+const isTab = (page) => page.group === undefined; // items always have a group
 
-// Whether a tab or an item needs a (new) snapshot: it has none, or a recapture was asked for after the last one.
+// Whether a tab or an item needs a (new) snapshot: an item without one, a tab saved offline without one,
+// or a capture asked for after the last snapshot.
 export function needsSnapshot(page) {
-  return live(page) && (!page.snapshot || (page.wantSnapshot || 0) > page.snapshot.captured);
+  if (!live(page)) return false;
+  if (!page.snapshot) return !isTab(page) || Boolean(page.wantSnapshot);
+  return (page.wantSnapshot || 0) > page.snapshot.captured;
 }
 
 // Whether the desktop extension should capture a tab or an item: it needs a snapshot, or it has only
@@ -176,9 +181,12 @@ export function needsCapture(page) {
   return needsSnapshot(page) || (live(page) && page.snapshot?.source === 'server');
 }
 
-// The open tabs and the items: everything that is kept offline.
+// Whether a tab is saved offline (asked for, or it has a snapshot).
+export const savedOffline = (tab) => Boolean(tab.wantSnapshot || tab.snapshot);
+
+// Everything kept offline: the open tabs saved offline and the items.
 export function pages(state) {
-  return [...openTabs(state), ...Object.values(state.items).filter((it) => !it.deleted)];
+  return [...openTabs(state).filter(savedOffline), ...Object.values(state.items).filter((it) => !it.deleted)];
 }
 
 export const ENTRY_STATES = ['new', 'added', 'dismissed'];

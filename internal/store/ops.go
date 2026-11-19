@@ -207,7 +207,7 @@ func (a *applier) putTab(op Op) bool {
 			return false
 		}
 		if t.URL != "" && t.URL != *op.URL {
-			t.Snapshot = nil // the snapshot was of another page
+			t.Snapshot, t.WantSnapshot = nil, 0 // saving offline was asked for another page
 		}
 		t.URL = *op.URL
 	}

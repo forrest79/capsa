@@ -188,23 +188,38 @@ test('saving to a group captures the page; the capture queue loads pages that ar
   await expect.poll(() => urls(sw)).not.toContain(`https://${other}.example/`);
 });
 
-test('open tabs are captured from the browser, again after navigating', async ({ context, sw }) => {
+test('a tab is saved offline from the popup only; navigating elsewhere drops it', async ({ context, sw }) => {
   const desk = await emptySession();
   const page = context.pages()[0] || await context.newPage();
   const a = unique('cap');
   await page.goto(`https://${a}.example/`);
-  await connect(context, sw);
+  const ext = await connect(context, sw);
   const tabOf = async (url) => (await desk.state()).tabs.find((t) => !t.closed && t.url === url);
-  await expect.poll(async () => (await tabOf(`https://${a}.example/`))?.snapshot?.source, { timeout: 20_000 }).toBe('extension');
+  await expect.poll(async () => Boolean(await tabOf(`https://${a}.example/`))).toBe(true);
   const id = (await tabOf(`https://${a}.example/`)).id;
-  expect(await (await desk.api.get(`/api/snapshots/${id}`)).text()).toContain(`Content of ${a}.example`);
+  await page.waitForTimeout(2000);
+  expect((await desk.tab(id)).snapshot).toBe(null); // never captured without asking
 
-  // the same tab on another page gets a new snapshot of that page
+  // the popup (opened here as a tab) works on the active tab of the last focused window
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${ext}/popup.html`);
+  await page.bringToFront();
+  await popup.reload();
+  await expect(popup.locator('#offline-state')).toHaveText('Not saved offline');
+  await popup.getByRole('button', { name: 'Save offline' }).click();
+  await expect.poll(async () => (await desk.tab(id)).snapshot?.source, { timeout: 20_000 }).toBe('extension');
+  expect(await (await desk.api.get(`/api/snapshots/${id}`)).text()).toContain(`Content of ${a}.example`);
+  await popup.reload();
+  await expect(popup.locator('#offline-state')).toHaveText('Saved offline');
+  await popup.close();
+
+  // the same tab on another page is not saved offline any more
   const b = unique('nav');
   await page.goto(`https://${b}.example/`);
   await expect.poll(async () => (await desk.tab(id)).url).toBe(`https://${b}.example/`);
-  await expect.poll(async () => (await desk.tab(id)).snapshot?.source, { timeout: 20_000 }).toBe('extension');
-  expect(await (await desk.api.get(`/api/snapshots/${id}`)).text()).toContain(`Content of ${b}.example`);
+  const tab = await desk.tab(id);
+  expect(tab.snapshot).toBe(null);
+  expect(tab.wantSnapshot).toBe(0);
 });
 
 test("the extension replaces the server's copy with its own capture", async ({ context, sw }) => {

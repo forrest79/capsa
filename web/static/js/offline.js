@@ -1,4 +1,4 @@
-// Snapshots of every open tab and every page in a group, kept in Cache Storage. The service worker answers
+// Snapshots of every page in a group and every open tab saved offline, kept in Cache Storage. The service worker answers
 // /api/snapshots/{id} from this cache, so the reader works without a connection.
 
 import { pages } from './shared/model.js';

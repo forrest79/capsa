@@ -6,7 +6,7 @@
 // actions (opening and closing tabs) are linked before their events are processed and never echo back.
 
 import { Sync, createClient } from '../shared/sync.js';
-import { groupItems, groups, isSyncableUrl, needsCapture, openTabs, pages, recentlyClosed, uuid } from '../shared/model.js';
+import { groupItems, groups, isSyncableUrl, needsCapture, openTabs, pages, recentlyClosed, savedOffline, uuid } from '../shared/model.js';
 import { faviconOf, matchTabs, normalizeUrl, sameOrder, tabUpdate } from './mirror.js';
 
 const local = chrome.storage.local;
@@ -559,6 +559,22 @@ export class Engine {
     await this.sync.flush();
   }
 
+  // The active tab of the last focused window and its synced record (null when it is not synchronized).
+  async currentTab() {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const id = tab && this.links.get(tab.id);
+    const rec = id && this.sync?.view().tabs[id];
+    return rec && !rec.closed ? { tab, rec } : null;
+  }
+
+  // Saves the active tab offline (or captures it again): it is captured right away from the loaded tab.
+  async saveTabOffline() {
+    const cur = await this.currentTab();
+    if (!cur) throw new Error('This tab is not synchronized.');
+    await this.sync.enqueue({ op: 'tab.recapture', id: cur.rec.id });
+    await this.captureSaved([{ tab: cur.tab, id: cur.rec.id }]);
+  }
+
   async openGroup({ id, newWindow }) {
     const urls = groupItems(this.sync.view(), id).map((it) => it.url);
     if (!urls.length) return;
@@ -576,7 +592,9 @@ export class Engine {
     const highlighted = (await chrome.tabs.query({ highlighted: true, lastFocusedWindow: true })).length;
     const { pendingSave } = await session.get('pendingSave');
     const { attempts = {} } = await local.get('attempts');
+    const cur = view ? await this.currentTab() : null;
     return {
+      current: cur ? { saved: savedOffline(cur.rec), captured: Boolean(cur.rec.snapshot) } : null,
       configured: this.configured(),
       config: { ...this.config, token: undefined },
       status: this.sync ? this.sync.status() : null,

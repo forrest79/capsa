@@ -1,4 +1,4 @@
-// Popup: status, save tabs to a group, groups (open, captured pages), recently closed, pause.
+// Popup: status, save the tab offline, save tabs to a group, groups (open, captured pages), recently closed, pause.
 
 const $ = (id) => document.getElementById(id);
 const send = async (msg) => {
@@ -46,6 +46,15 @@ async function render() {
     $('pending-title').textContent = summary.pendingSave.title || summary.pendingSave.url;
     $('pending-name').focus();
     return;
+  }
+
+  // the active tab: saved offline only on request (groups are always saved)
+  const cur = summary.current;
+  $('offline-section').hidden = !cur;
+  if (cur) {
+    $('offline-state').textContent = cur.captured ? 'Saved offline' : cur.saved ? 'Saving offline…' : 'Not saved offline';
+    $('save-offline').textContent = cur.captured ? 'Capture again' : 'Save offline';
+    $('save-offline').hidden = cur.saved && !cur.captured;
   }
 
   $('selected-label').textContent = `Selected (${summary.highlighted})`;
@@ -100,6 +109,16 @@ $('save-form').addEventListener('submit', async (e) => {
   } catch (err) {
     result.textContent = err.message;
   }
+});
+
+$('save-offline').addEventListener('click', async () => {
+  try {
+    await send({ type: 'saveTabOffline' });
+  } catch (err) {
+    $('offline-state').textContent = err.message;
+    return;
+  }
+  render();
 });
 
 $('pending-form').addEventListener('submit', async (e) => {
