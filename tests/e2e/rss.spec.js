@@ -99,6 +99,26 @@ test('add a feed, refresh, add entries to tabs and the RSS group, dismiss with u
   await expect(menu.getByRole('button', { name: 'Delete group' })).toHaveCount(0);
 });
 
+test('the feed filter wraps on desktop, stays one swipeable row on touch', async ({ page, browser }) => {
+  const desk = await device();
+  for (let i = 0; i < 6; i++) await desk.ops({ op: 'feed.put', id: unique('wrap'), url: web.feed(unique(`wrap-${i}`), []) });
+  const rowsOfChips = async (p) => {
+    await p.getByRole('button', { name: 'Filter by feed' }).click();
+    const links = p.getByRole('navigation', { name: 'Feeds' }).getByRole('link');
+    await expect(links.first()).toBeVisible();
+    return links.evaluateAll((all) => new Set(all.map((a) => a.getBoundingClientRect().top)).size);
+  };
+  await page.setViewportSize({ width: 400, height: 800 });
+  await login(page, '#/rss');
+  expect(await rowsOfChips(page)).toBeGreaterThan(1);
+
+  const touch = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 400, height: 800 } });
+  const phone = await touch.newPage();
+  await login(phone, '#/rss');
+  expect(await rowsOfChips(phone)).toBe(1);
+  await touch.close();
+});
+
 test('entries show preview images; swipe left adds to tabs, swipe right dismisses', async ({ page }) => {
   const desk = await device();
   const name = unique('swipe');

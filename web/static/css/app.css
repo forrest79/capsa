@@ -337,6 +337,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 .chip .count { color: var(--muted); font-size: 0.8rem; }
 .chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+@media (pointer: fine) { .chips { flex-wrap: wrap; overflow-x: visible; } } /* a mouse cannot swipe the row */
 button.icon.filter[aria-expanded="true"] { background: var(--bg-hover); }
 button.icon.filter.active svg.icon { color: var(--accent); fill: var(--accent-soft); }
 
