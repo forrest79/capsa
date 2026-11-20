@@ -1,34 +1,11 @@
-// RSS: new entries of the feeds (all, or one feed), refresh, add to tabs / save to a group (swipe left does one of
-// them, chosen per device) / dismiss (or swipe right); recently handled entries at the bottom.
+// RSS: new entries of the feeds (all, or one feed), refresh, add to tabs (or swipe left) / save to the RSS group /
+// dismiss (or swipe right); recently handled entries at the bottom.
 
 import { formatDate, h, icon, swipeRow, toast } from '../dom.js';
-import { doneEntries, feedName, feeds, newEntries, uuid } from '../shared/model.js';
-import { pickGroup } from './pick.js';
+import { RSS_GROUP, RSS_GROUP_NAME, doneEntries, feedName, feeds, newEntries, uuid } from '../shared/model.js';
 
 let els = null;
 let refreshing = false;
-
-// The action of a swipe left on an entry, chosen per device in Settings: 'tabs' (default) or 'group'.
-export const swipeLeft = {
-  key: 'capsa-rss-swipe',
-
-  get() {
-    try {
-      return localStorage.getItem(this.key) === 'group' ? 'group' : 'tabs';
-    } catch {
-      return 'tabs';
-    }
-  },
-
-  set(action) {
-    try {
-      if (action === 'group') localStorage.setItem(this.key, action);
-      else localStorage.removeItem(this.key);
-    } catch {
-      // Storage not available: the default stays.
-    }
-  },
-};
 
 export const rssView = {
   mount(main, ctx, feedId) {
@@ -92,12 +69,10 @@ function entryRow(ctx, state, e) {
       e.image && preview(e.image)),
     h('div', { class: 'entry-actions' },
       h('button', { 'aria-label': `Add ${title} to tabs`, onclick: () => addToTabs(ctx, e) }, icon('plus'), 'Tabs'),
-      h('button', { 'aria-label': `Save ${title} to a group`, onclick: () => saveToGroup(ctx, e) }, icon('save'), 'Save'),
+      h('button', { 'aria-label': `Save ${title} to the RSS group`, onclick: () => save(ctx, e) }, icon('save'), 'Save'),
       h('button', { 'aria-label': `Dismiss ${title}`, onclick: () => dismiss(ctx, [e]) }, icon('close'), 'Dismiss')));
   swipeRow(row, {
-    left: swipeLeft.get() === 'group'
-      ? { label: 'Save', kind: 'accent', run: () => saveToGroup(ctx, e) }
-      : { label: '+ Tabs', kind: 'accent', run: () => addToTabs(ctx, e) },
+    left: { label: '+ Tabs', kind: 'accent', run: () => addToTabs(ctx, e) },
     right: { label: 'Dismiss', kind: 'danger', run: () => dismiss(ctx, [e]) },
   });
   return row;
@@ -129,13 +104,12 @@ async function addToTabs(ctx, e) {
   toast('Added to tabs', { action: { label: 'Undo', run: () => ctx.enqueue({ op: 'tab.close', id }, ...stateOps([e], 'new')) } });
 }
 
-async function saveToGroup(ctx, e) {
-  const picked = await pickGroup(ctx);
-  if (!picked) return false;
+// Saves the entry's page to the built-in RSS group (created by the first save).
+async function save(ctx, e) {
   const id = uuid();
-  await ctx.enqueue({ op: 'item.put', id, group: picked.group, url: e.url, title: e.title }, ...stateOps([e], 'added'));
-  toast('Saved', { action: { label: 'Undo', run: () => ctx.enqueue({ op: 'item.delete', id }, ...stateOps([e], 'new')) } });
-  return true;
+  await ctx.enqueue({ op: 'group.put', id: RSS_GROUP, name: RSS_GROUP_NAME },
+    { op: 'item.put', id, group: RSS_GROUP, url: e.url, title: e.title }, ...stateOps([e], 'added'));
+  toast(`Saved to ${RSS_GROUP_NAME}`, { action: { label: 'Undo', run: () => ctx.enqueue({ op: 'item.delete', id }, ...stateOps([e], 'new')) } });
 }
 
 async function dismiss(ctx, entries) {

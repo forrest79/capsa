@@ -144,6 +144,24 @@ func TestGroupsAndItems(t *testing.T) {
 	}
 }
 
+func TestRSSGroup(t *testing.T) {
+	s, _ := open(t, t.TempDir())
+	apply(t, s,
+		Op{Op: "group.put", ID: RSSGroup},
+		Op{Op: "item.put", ID: "i", Group: ptr(RSSGroup), URL: ptr("https://a.cz/")},
+		Op{Op: "group.put", ID: RSSGroup, Name: ptr("Renamed"), Pos: ptr(5.0)},
+	)
+	if g := s.groups[RSSGroup]; g == nil || g.Name != RSSGroupName || g.Pos != 5 {
+		t.Errorf("rss group = %+v", g)
+	}
+	if _, skipped, _ := s.Apply("d", []Op{{Op: "group.delete", ID: RSSGroup}}); skipped != 1 {
+		t.Error("deleting the RSS group must be skipped")
+	}
+	if s.groups[RSSGroup].Deleted != 0 || s.items["i"].Deleted != 0 {
+		t.Errorf("rss group deleted: %+v %+v", s.groups[RSSGroup], s.items["i"])
+	}
+}
+
 func TestPersistenceAndPurge(t *testing.T) {
 	dir := t.TempDir()
 	s, c := open(t, dir)

@@ -41,13 +41,14 @@ const browserTabs = (sw) => sw.evaluate(async () => (await chrome.tabs.query({})
 const urls = async (sw) => (await browserTabs(sw)).map((t) => t.url);
 
 // Tests share the server: every test starts with an empty session (a new browser would open all its tabs)
-// and no groups (the extension would capture all their pages).
+// and no groups nor pages (the extension would capture them; the RSS group cannot be deleted, only emptied).
 async function emptySession() {
   const desk = await device('Phone');
   const st = await desk.state();
   const ops = [
     ...st.tabs.filter((t) => !t.closed).map((t) => ({ op: 'tab.close', id: t.id })),
     ...st.groups.filter((g) => !g.deleted).map((g) => ({ op: 'group.delete', id: g.id })),
+    ...st.items.filter((i) => !i.deleted).map((i) => ({ op: 'item.delete', id: i.id })),
   ];
   if (ops.length) await desk.ops(...ops);
   return desk;

@@ -1,7 +1,7 @@
 // One group: its pages (with their offline copies), actions.
 
 import { choose, confirm, favicon, h, openUrl, prompt, toast } from '../dom.js';
-import { domain, groupItems, uuid } from '../shared/model.js';
+import { RSS_GROUP, domain, groupItems, uuid } from '../shared/model.js';
 import { itemCount } from './groups.js';
 
 export const groupView = {
@@ -80,11 +80,12 @@ async function itemMenu(ctx, it) {
 const tabOp = (it) => ({ op: 'tab.put', id: uuid(), url: it.url, title: it.title, favicon: it.favicon, win: '' });
 
 async function groupMenu(ctx, g, items) {
+  const builtIn = g.id === RSS_GROUP; // cannot be renamed or deleted
   const action = await choose(g.name, [
     { label: 'Open all as tabs', value: 'open' },
-    { label: 'Rename', value: 'rename' },
-    { label: 'Delete group', value: 'delete', danger: true },
-  ]);
+    !builtIn && { label: 'Rename', value: 'rename' },
+    !builtIn && { label: 'Delete group', value: 'delete', danger: true },
+  ].filter(Boolean));
   if (action === 'open' && items.length) {
     await ctx.enqueue(...items.map(tabOp));
     toast(`${items.length} tabs opened`);

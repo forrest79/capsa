@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyChanges, applyOps, doneEntries, domain, emptyState, feedName, feeds, newEntries, groupItems, groups, isSyncableUrl, needsCapture, needsSnapshot, openTabs, pages, savedOffline, recentlyClosed, sharedUrl, tabSections,
+  RSS_GROUP, RSS_GROUP_NAME, applyChanges, applyOps, doneEntries, domain, emptyState, feedName, feeds, newEntries, groupItems, groups, isSyncableUrl, needsCapture, needsSnapshot, openTabs, pages, savedOffline, recentlyClosed, sharedUrl, tabSections,
 } from '../../web/static/js/shared/model.js';
 
 const tab = (id, extra = {}) => ({ id, url: `https://${id}.cz/`, title: id, favicon: '', win: '', pos: 0, pinned: false, closed: 0, created: 1, rev: 1, ...extra });
@@ -73,6 +73,19 @@ test('groups and items', () => {
   assert.deepEqual(groups(s).map((g) => g.id), ['g1']);
   assert.equal(groupItems(s, 'g1').length, 0);
   assert.ok(s.items.i4.deleted);
+});
+
+test('the RSS group cannot be renamed or deleted', () => {
+  let s = applyOps(emptyState(), [
+    { op: 'group.put', id: RSS_GROUP, name: 'Anything' },
+    { op: 'item.put', id: 'i', group: RSS_GROUP, url: 'https://a.cz/' },
+  ]);
+  assert.equal(s.groups[RSS_GROUP].name, RSS_GROUP_NAME);
+  s = applyOps(s, [{ op: 'group.put', id: RSS_GROUP, name: 'Renamed', pos: 5 }, { op: 'group.delete', id: RSS_GROUP }]);
+  assert.equal(s.groups[RSS_GROUP].name, RSS_GROUP_NAME);
+  assert.equal(s.groups[RSS_GROUP].pos, 5);
+  assert.ok(!s.groups[RSS_GROUP].deleted);
+  assert.ok(!s.items.i.deleted);
 });
 
 test('tab sections and recently closed', () => {

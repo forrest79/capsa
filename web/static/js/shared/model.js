@@ -7,6 +7,11 @@
 
 export const emptyState = () => ({ rev: 0, tabs: {}, windows: {}, groups: {}, items: {}, feeds: {}, entries: {} });
 
+// The built-in group of pages saved from RSS entries (internal/store/ops.go RSSGroup): created by its first
+// group.put (any name), always named RSS_GROUP_NAME, never deleted.
+export const RSS_GROUP = 'rss';
+export const RSS_GROUP_NAME = 'RSS';
+
 const KINDS = ['tabs', 'windows', 'groups', 'items', 'feeds', 'entries'];
 
 // A copy of the state whose record maps can be changed.
@@ -69,21 +74,22 @@ export function applyOps(state, ops, now = Date.now()) {
         set(s.windows[op.id], op, ['name', 'pos']);
         break;
       case 'group.put': {
+        const name = op.id === RSS_GROUP ? RSS_GROUP_NAME : op.name?.trim(); // the RSS group cannot be renamed
         let g = s.groups[op.id];
         if (g?.deleted) break;
         if (!g) {
-          if (!op.name?.trim()) break;
+          if (!name) break;
           g = { id: op.id, name: '', deleted: 0, created: now, pos: maxPos(Object.values(s.groups)) + 1 };
         }
         g = s.groups[op.id] = { ...g };
-        if (op.name?.trim()) g.name = op.name.trim();
+        if (name) g.name = name;
         set(g, op, ['pos']);
         g.updated = now;
         break;
       }
       case 'group.delete': {
         const g = s.groups[op.id];
-        if (!g || g.deleted) break;
+        if (!g || g.deleted || op.id === RSS_GROUP) break;
         s.groups[op.id] = { ...g, deleted: now };
         for (const it of Object.values(s.items)) {
           if (it.group === op.id && !it.deleted) s.items[it.id] = { ...it, deleted: now };

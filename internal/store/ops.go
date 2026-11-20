@@ -32,6 +32,13 @@ const (
 
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
+// The built-in group of pages saved from RSS entries: created by its first group.put (any name),
+// always named RSSGroupName, never deleted.
+const (
+	RSSGroup     = "rss"
+	RSSGroupName = "RSS"
+)
+
 // Apply applies the operations of one device in order and saves the state.
 // Invalid operations (unknown op, bad id or URL, missing record) are skipped and counted, so a client
 // never gets stuck retrying them. All changed records share one new revision.
@@ -119,7 +126,7 @@ func (a *applier) apply(op Op) bool {
 		return a.putGroup(op)
 	case "group.delete":
 		g := a.s.groups[op.ID]
-		if g == nil {
+		if g == nil || g.ID == RSSGroup {
 			return false
 		}
 		if g.Deleted == 0 {
@@ -235,6 +242,10 @@ func (a *applier) nextTabPos() float64 {
 }
 
 func (a *applier) putGroup(op Op) bool {
+	if op.ID == RSSGroup {
+		name := RSSGroupName
+		op.Name = &name // the RSS group cannot be renamed
+	}
 	g := a.s.groups[op.ID]
 	if g == nil {
 		if op.Name == nil || strings.TrimSpace(*op.Name) == "" {
