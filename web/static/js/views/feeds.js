@@ -1,20 +1,16 @@
-// Feeds: list with their state, add, rename, refresh, delete, OPML import.
+// Feeds: list with their state, add, rename, refresh, delete (OPML import is in Settings).
 
 import { choose, confirm, formatDate, h, openDialog, openUrl, prompt, toast } from '../dom.js';
 import { domain, feedName, feeds, isSyncableUrl, newEntries, uuid } from '../shared/model.js';
-import { opmlFeeds } from '../opml.js';
 import { refresh } from './rss.js';
 
 export const feedsView = {
   mount(main, ctx) {
     this.list = h('div');
-    const file = h('input', { type: 'file', accept: '.opml,.xml,text/xml,text/x-opml,application/xml', hidden: true, 'aria-label': 'OPML file',
-      onchange: () => { if (file.files[0]) importOpml(ctx, file.files[0]); file.value = ''; } });
     main.append(
       h('div', { class: 'toolbar' }, h('h2', {}, 'Feeds'),
-        h('button', { onclick: () => file.click() }, 'Import OPML'),
         h('button', { class: 'primary', onclick: () => addFeed(ctx) }, 'Add feed')),
-      file, this.list);
+      this.list);
     this.update(ctx);
   },
 
@@ -31,7 +27,7 @@ export const feedsView = {
             h('span', { class: 'sub' }, [domain(f.site || f.url), `${counts[f.id] || 0} new`, f.fetched ? `checked ${formatDate(f.fetched)}` : 'not checked yet'].join(' · ')),
             f.error && h('span', { class: 'sub error' }, f.error))),
         h('button', { class: 'icon', 'aria-label': `Actions for ${feedName(f)}`, title: 'Actions', onclick: () => feedMenu(ctx, f) }, '⋮'))))
-      : h('p', { class: 'empty' }, 'No feeds yet. Add the address of an RSS or Atom feed, or import an OPML file from another reader.'));
+      : h('p', { class: 'empty' }, 'No feeds yet. Add the address of an RSS or Atom feed, or import an OPML file from another reader in Settings.'));
   },
 };
 
@@ -86,17 +82,4 @@ async function feedMenu(ctx, f) {
       if (await confirm('Delete feed', `Delete “${feedName(f)}” and its entries?`)) await ctx.enqueue({ op: 'feed.delete', id: f.id });
       break;
   }
-}
-
-async function importOpml(ctx, file) {
-  const found = opmlFeeds(await file.text());
-  const known = new Set(feeds(ctx.view()).map((f) => f.url));
-  const add = found.filter((f) => !known.has(f.url));
-  if (!add.length) {
-    toast(found.length ? 'All feeds of the file are already there.' : 'No feeds found in the file.', { kind: found.length ? 'info' : 'error' });
-    return;
-  }
-  await ctx.enqueue(...add.map((f) => ({ op: 'feed.put', id: uuid(), url: f.url, name: f.name })));
-  toast(add.length === 1 ? '1 feed imported' : `${add.length} feeds imported`);
-  if (ctx.sync.online) refresh(ctx, []);
 }

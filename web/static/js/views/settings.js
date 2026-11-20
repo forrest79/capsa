@@ -1,8 +1,10 @@
-// Settings: devices (revoke), theme, offline copies and storage on this device, logout.
+// Settings: devices (revoke), theme, OPML import, offline copies and storage on this device, logout.
 
 import { confirm, formatSize, h, toast } from '../dom.js';
-import { pages } from '../shared/model.js';
+import { feeds, pages, uuid } from '../shared/model.js';
+import { opmlFeeds } from '../opml.js';
 import { offlineText } from './group.js';
+import { refresh } from './rss.js';
 
 export const settingsView = {
   mount(main, ctx) {
@@ -13,6 +15,7 @@ export const settingsView = {
       h('div', { class: 'toolbar' }, h('h2', {}, 'Settings')),
       h('section', { class: 'card' }, h('h3', {}, 'Devices'), this.devices),
       h('section', { class: 'card' }, h('h3', {}, 'Appearance'), themeSelect()),
+      h('section', { class: 'card' }, h('h3', {}, 'RSS'), opmlButton(ctx)),
       h('section', { class: 'card' }, h('h3', {}, 'This device'), this.offline, this.storage,
         h('button', { onclick: async () => { if (await confirm('Log out', 'Log out and remove the data stored on this device?', 'Log out')) ctx.logout(); } }, 'Log out')),
       h('p', { class: 'muted' }, 'Version ', document.querySelector('meta[name="app-version"]')?.content || ''));
@@ -54,6 +57,26 @@ export const settingsView = {
       } }, 'Revoke')))));
   },
 };
+
+// Imports the feeds of an OPML file from another reader.
+function opmlButton(ctx) {
+  const file = h('input', { type: 'file', accept: '.opml,.xml,text/xml,text/x-opml,application/xml', hidden: true, 'aria-label': 'OPML file',
+    onchange: () => { if (file.files[0]) importOpml(ctx, file.files[0]); file.value = ''; } });
+  return h('div', {}, file, h('button', { onclick: () => file.click() }, 'Import OPML'));
+}
+
+async function importOpml(ctx, file) {
+  const found = opmlFeeds(await file.text());
+  const known = new Set(feeds(ctx.view()).map((f) => f.url));
+  const add = found.filter((f) => !known.has(f.url));
+  if (!add.length) {
+    toast(found.length ? 'All feeds of the file are already there.' : 'No feeds found in the file.', { kind: found.length ? 'info' : 'error' });
+    return;
+  }
+  await ctx.enqueue(...add.map((f) => ({ op: 'feed.put', id: uuid(), url: f.url, name: f.name })));
+  toast(add.length === 1 ? '1 feed imported' : `${add.length} feeds imported`);
+  if (ctx.sync.online) refresh(ctx, []);
+}
 
 // Theme of this device (js/theme.js): System follows the device's light/dark setting.
 function themeSelect() {
