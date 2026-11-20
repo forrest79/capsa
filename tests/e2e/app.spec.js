@@ -58,20 +58,22 @@ test('settings: theme follows the system or is chosen per device', async ({ page
   await page.emulateMedia({ colorScheme: 'dark' });
   await login(page, '#/settings');
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  const theme = main(page).getByLabel('Theme');
-  await expect(theme).toHaveValue('system');
+  const theme = (name) => main(page).getByRole('group', { name: 'Theme' }).getByRole('button', { name });
+  await expect(theme('System')).toHaveAttribute('aria-pressed', 'true');
   expect(await bg()).toBe('rgb(21, 24, 29)');
 
-  await theme.selectOption('light');
+  await theme('Light').click();
+  await expect(theme('Light')).toHaveAttribute('aria-pressed', 'true');
+  await expect(theme('System')).toHaveAttribute('aria-pressed', 'false');
   expect(await bg()).toBe('rgb(255, 255, 255)');
   await page.reload();
-  await expect(main(page).getByLabel('Theme')).toHaveValue('light');
+  await expect(theme('Light')).toHaveAttribute('aria-pressed', 'true');
   expect(await bg()).toBe('rgb(255, 255, 255)');
 
   await page.emulateMedia({ colorScheme: 'light' });
-  await main(page).getByLabel('Theme').selectOption('dark');
+  await theme('Dark').click();
   expect(await bg()).toBe('rgb(21, 24, 29)');
-  await main(page).getByLabel('Theme').selectOption('system');
+  await theme('System').click();
   expect(await bg()).toBe('rgb(255, 255, 255)');
 });
 

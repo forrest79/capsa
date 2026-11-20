@@ -14,7 +14,7 @@ export const settingsView = {
     main.append(
       h('div', { class: 'toolbar' }, h('h2', {}, 'Settings')),
       h('section', { class: 'card' }, h('h3', {}, 'Devices'), this.devices),
-      h('section', { class: 'card' }, h('h3', {}, 'Appearance'), themeSelect()),
+      h('section', { class: 'card' }, h('h3', {}, 'Appearance'), themeButtons()),
       h('section', { class: 'card' }, h('h3', {}, 'RSS'), opmlButton(ctx)),
       h('section', { class: 'card' }, h('h3', {}, 'This device'), this.offline, this.storage,
         h('button', { onclick: async () => { if (await confirm('Log out', 'Log out and remove the data stored on this device?', 'Log out')) ctx.logout(); } }, 'Log out')),
@@ -79,11 +79,12 @@ async function importOpml(ctx, file) {
 }
 
 // Theme of this device (js/theme.js): System follows the device's light/dark setting.
-function themeSelect() {
-  const select = h('select', { onchange: () => window.capsaTheme.set(select.value) },
-    h('option', { value: 'system' }, 'System'),
-    h('option', { value: 'light' }, 'Light'),
-    h('option', { value: 'dark' }, 'Dark'));
-  select.value = window.capsaTheme.get();
-  return h('label', {}, 'Theme ', select);
+function themeButtons() {
+  const buttons = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([value, label]) =>
+    h('button', { type: 'button', value, onclick: () => { window.capsaTheme.set(value); pressed(); } }, label));
+  const pressed = () => {
+    for (const b of buttons) b.setAttribute('aria-pressed', String(b.value === window.capsaTheme.get()));
+  };
+  pressed();
+  return h('div', { class: 'segmented', role: 'group', 'aria-label': 'Theme' }, ...buttons);
 }

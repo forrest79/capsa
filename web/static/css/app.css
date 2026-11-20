@@ -249,6 +249,12 @@ details.closed summary { cursor: pointer; color: var(--muted); padding: 0.5rem 0
 .switch { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0; cursor: pointer; }
 .switch input { width: 20px; height: 20px; }
 
+/* SegmentedControl: buttons of one choice, the pressed one raised */
+.segmented { display: inline-flex; padding: 0; border: 1px solid var(--btn-border); border-radius: 6px; background: var(--bg-soft); }
+.segmented button { margin: -1px; border-color: transparent; background: transparent; box-shadow: none; }
+.segmented button:hover { background: var(--bg-hover); }
+.segmented button[aria-pressed="true"] { border-color: var(--btn-border); background: var(--bg); box-shadow: var(--shadow-sm); }
+
 .card { border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem 1rem; margin-bottom: 1rem; }
 .card h3 { margin: 0 0 0.5rem; font-size: 1rem; }
 .muted { color: var(--muted); font-size: 0.85rem; }
