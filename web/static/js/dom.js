@@ -63,9 +63,11 @@ export function choose(title, choices) {
     h('div', { class: 'buttons' }, h('button', { type: 'button', onclick: () => close(null) }, 'Cancel'))));
 }
 
-// Short notification; action = {label, run} adds a button (e.g. Undo).
-export function toast(message, { kind = 'info', action = null, ms = 5000 } = {}) {
-  const el = h('div', { class: 'toast ' + kind, role: 'status' }, h('span', {}, message),
+// Short notification; detail = what it is about (e.g. a title), shortened to one line after a bullet;
+// action = {label, run} adds a button (e.g. Undo).
+export function toast(message, { kind = 'info', detail = '', action = null, ms = 5000 } = {}) {
+  const text = detail ? h('span', { class: 'text' }, message, ' • ', h('span', { class: 'detail' }, detail)) : h('span', {}, message);
+  const el = h('div', { class: 'toast ' + kind, role: 'status' }, text,
     action && h('button', { onclick: () => { el.remove(); action.run(); } }, action.label));
   document.getElementById('toasts').append(el);
   setTimeout(() => el.remove(), ms);

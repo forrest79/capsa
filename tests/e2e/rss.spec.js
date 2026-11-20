@@ -59,7 +59,8 @@ test('add a feed, refresh, save entries to the RSS group, dismiss with undo', as
   await expect(entries.getByRole('button', { name: /to tabs$/ })).toHaveCount(0);
   await page.getByRole('button', { name: `Save Entry 1 ${name} to the RSS group` }).click();
   await expect(entries.getByRole('listitem')).toHaveCount(2);
-  await expect(page.locator('.toast', { hasText: 'Saved to RSS' })).toBeVisible();
+  // the toast names what Undo would bring back
+  await expect(page.locator('.toast', { hasText: `Saved to RSS • Entry 1 ${name}` })).toBeVisible();
   await expect.poll(async () => (await desk.state()).entries.find((e) => e.url === items[0].link).state).toBe('added');
 
   // save: to the RSS group at once, no group to pick
@@ -73,7 +74,7 @@ test('add a feed, refresh, save entries to the RSS group, dismiss with undo', as
   // dismiss and undo
   await page.getByRole('button', { name: `Dismiss Entry 3 ${name}` }).click();
   await expect(main(page).getByText('No new entries.')).toBeVisible();
-  await page.locator('.toast', { hasText: 'Dismissed' }).getByRole('button', { name: 'Undo' }).click();
+  await page.locator('.toast', { hasText: `Dismissed • Entry 3 ${name}` }).getByRole('button', { name: 'Undo' }).click();
   await expect(entries.getByRole('listitem')).toHaveCount(1);
 
   // a new item in the feed; refresh adds only it
@@ -125,6 +126,7 @@ test('entries show preview images; swipe left saves to the RSS group, swipe righ
   const name = unique('swipe');
   const items = [1, 2].map((i) => ({ title: `Swiped ${i} ${name}`, link: web.page(`${name}-${i}`) }));
   items[0].image = web.image;
+  items[1].title += ' with a title long enough to wrap'.repeat(8);
   const feed = unique('feed');
   await desk.ops({ op: 'feed.put', id: feed, url: web.feed(name, items) });
   await login(page, `#/rss/${feed}`);
@@ -144,7 +146,11 @@ test('entries show preview images; swipe left saves to the RSS group, swipe righ
   await swipe(row(1), 0.6);
   await expect(rows).toHaveCount(1);
   await expect.poll(async () => (await desk.state()).entries.find((e) => e.url === items[1].link).state).toBe('dismissed');
-  await expect(page.locator('.toast', { hasText: 'Dismissed' })).toBeVisible();
+  const dismissed = page.locator('.toast', { hasText: `Dismissed • ${items[1].title}` });
+  await expect(dismissed).toBeVisible();
+  // a long title is shortened to one line, the Undo button stays
+  await expect(dismissed.getByRole('button', { name: 'Undo' })).toBeVisible();
+  expect(await dismissed.locator('.text').evaluate((el) => el.scrollWidth > el.clientWidth && el.clientHeight < 2 * parseFloat(getComputedStyle(el).fontSize))).toBe(true);
 
   // swipe left: saved to the RSS group
   await swipe(row(0), -0.6);

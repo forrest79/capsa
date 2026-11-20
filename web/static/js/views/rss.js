@@ -113,12 +113,12 @@ async function save(ctx, e) {
   const id = uuid();
   await ctx.enqueue({ op: 'group.put', id: RSS_GROUP, name: RSS_GROUP_NAME },
     { op: 'item.put', id, group: RSS_GROUP, url: e.url, title: e.title }, ...stateOps([e], 'added'));
-  toast(`Saved to ${RSS_GROUP_NAME}`, { action: { label: 'Undo', run: () => ctx.enqueue({ op: 'item.delete', id }, ...stateOps([e], 'new')) } });
+  toast(`Saved to ${RSS_GROUP_NAME}`, { detail: e.title || e.url, action: { label: 'Undo', run: () => ctx.enqueue({ op: 'item.delete', id }, ...stateOps([e], 'new')) } });
 }
 
 async function dismiss(ctx, entries) {
   await ctx.enqueue(...stateOps(entries, 'dismissed'));
-  toast(entries.length === 1 ? 'Dismissed' : `${entries.length} dismissed`, { action: { label: 'Undo', run: () => ctx.enqueue(...stateOps(entries, 'new')) } });
+  toast(entries.length === 1 ? 'Dismissed' : `${entries.length} dismissed`, { detail: entries.length === 1 ? entries[0].title || entries[0].url : '', action: { label: 'Undo', run: () => ctx.enqueue(...stateOps(entries, 'new')) } });
 }
 
 function dismissAll(ctx, feedId) {
