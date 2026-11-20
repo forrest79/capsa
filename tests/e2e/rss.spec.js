@@ -20,7 +20,7 @@ test('switching between Bookmarks and RSS changes the navigation', async ({ page
   await expect(nav(page).getByRole('link', { name: 'Groups' })).toBeVisible();
 });
 
-test('add a feed, refresh, add entries to tabs and the RSS group, dismiss with undo', async ({ page }) => {
+test('add a feed, refresh, save entries to the RSS group, dismiss with undo', async ({ page }) => {
   const desk = await device();
   const name = unique('feed');
   const items = [1, 2, 3, 4].map((i) => ({ title: `Entry ${i} ${name}`, link: web.page(`${name}-${i}`) }));
@@ -55,16 +55,16 @@ test('add a feed, refresh, add entries to tabs and the RSS group, dismiss with u
   await expect(entries.getByRole('listitem')).toHaveCount(3);
   await expect(entries).toContainText(`About Entry 1 ${name}`);
 
-  // add to tabs: a tab from the phone, saved offline, the entry is done
-  await page.getByRole('button', { name: `Add Entry 1 ${name} to tabs` }).click();
+  // only Save and Dismiss, no adding to tabs
+  await expect(entries.getByRole('button', { name: /to tabs$/ })).toHaveCount(0);
+  await page.getByRole('button', { name: `Save Entry 1 ${name} to the RSS group` }).click();
   await expect(entries.getByRole('listitem')).toHaveCount(2);
-  await expect.poll(async () => (await desk.state()).tabs.some((t) => t.url === items[0].link && !t.closed && t.win === '' && t.wantSnapshot > 0)).toBe(true);
+  await expect(page.locator('.toast', { hasText: 'Saved to RSS' })).toBeVisible();
   await expect.poll(async () => (await desk.state()).entries.find((e) => e.url === items[0].link).state).toBe('added');
 
   // save: to the RSS group at once, no group to pick
   await page.getByRole('button', { name: `Save Entry 2 ${name} to the RSS group` }).click();
   await expect(entries.getByRole('listitem')).toHaveCount(1);
-  await expect(page.locator('.toast', { hasText: 'Saved to RSS' })).toBeVisible();
   await expect.poll(async () => {
     const st = await desk.state();
     return st.groups.some((g) => g.id === 'rss' && g.name === 'RSS' && !g.deleted) && st.items.some((i) => i.group === 'rss' && i.url === items[1].link && !i.deleted);
@@ -120,7 +120,7 @@ test('the feed filter wraps on desktop, stays one swipeable row on touch', async
   await touch.close();
 });
 
-test('entries show preview images; swipe left adds to tabs, swipe right dismisses', async ({ page }) => {
+test('entries show preview images; swipe left saves to the RSS group, swipe right dismisses', async ({ page }) => {
   const desk = await device();
   const name = unique('swipe');
   const items = [1, 2].map((i) => ({ title: `Swiped ${i} ${name}`, link: web.page(`${name}-${i}`) }));
@@ -146,11 +146,11 @@ test('entries show preview images; swipe left adds to tabs, swipe right dismisse
   await expect.poll(async () => (await desk.state()).entries.find((e) => e.url === items[1].link).state).toBe('dismissed');
   await expect(page.locator('.toast', { hasText: 'Dismissed' })).toBeVisible();
 
-  // swipe left: added to tabs, saved offline
+  // swipe left: saved to the RSS group
   await swipe(row(0), -0.6);
   await expect(main(page).getByText('No new entries.')).toBeVisible();
-  await expect(page.locator('.toast', { hasText: 'Added to tabs' })).toBeVisible();
-  await expect.poll(async () => (await desk.state()).tabs.some((t) => t.url === items[0].link && !t.closed && t.win === '' && t.wantSnapshot > 0)).toBe(true);
+  await expect(page.locator('.toast', { hasText: 'Saved to RSS' })).toBeVisible();
+  await expect.poll(async () => (await desk.state()).items.some((i) => i.group === 'rss' && i.url === items[0].link && !i.deleted)).toBe(true);
 });
 
 test('Refresh is enabled once online when the app opens on RSS', async ({ page }) => {

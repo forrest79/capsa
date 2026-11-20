@@ -1,4 +1,4 @@
-// RSS: new entries of the feeds (all, or one feed picked in the filter opened by its toolbar button; the heading counts them), refresh, add to tabs (or swipe left) / save to the RSS group /
+// RSS: new entries of the feeds (all, or one feed picked in the filter opened by its toolbar button; the heading counts them), refresh, save to the RSS group (or swipe left) /
 // dismiss (or swipe right); recently handled entries at the bottom.
 
 import { formatDate, h, icon, swipeRow, toast } from '../dom.js';
@@ -80,11 +80,10 @@ function entryRow(ctx, state, e) {
         e.summary && h('span', { class: 'summary' }, e.summary)),
       e.image && preview(e.image)),
     h('div', { class: 'entry-actions' },
-      h('button', { 'aria-label': `Add ${title} to tabs`, onclick: () => addToTabs(ctx, e) }, icon('plus'), 'Tabs'),
       h('button', { 'aria-label': `Save ${title} to the RSS group`, onclick: () => save(ctx, e) }, icon('save'), 'Save'),
       h('button', { 'aria-label': `Dismiss ${title}`, onclick: () => dismiss(ctx, [e]) }, icon('close'), 'Dismiss')));
   swipeRow(row, {
-    left: { label: '+ Tabs', kind: 'accent', run: () => addToTabs(ctx, e) },
+    left: { label: 'Save', kind: 'accent', run: () => save(ctx, e) },
     right: { label: 'Dismiss', kind: 'danger', run: () => dismiss(ctx, [e]) },
   });
   return row;
@@ -103,18 +102,11 @@ function doneRow(ctx, state, e) {
     h('a', { class: 'main', href: e.url, target: '_blank', rel: 'noopener' },
       h('span', { class: 'text' },
         h('span', { class: 'title' }, e.title || e.url),
-        h('span', { class: 'sub' }, [e.state === 'added' ? 'Added' : 'Dismissed', feed ? feedName(feed) : ''].filter(Boolean).join(' · ')))),
+        h('span', { class: 'sub' }, [e.state === 'added' ? 'Saved' : 'Dismissed', feed ? feedName(feed) : ''].filter(Boolean).join(' · ')))),
     h('button', { 'aria-label': `Mark ${e.title || e.url} as new`, onclick: () => ctx.enqueue({ op: 'entry.state', id: e.id, state: 'new' }) }, 'New'));
 }
 
 const stateOps = (entries, state) => entries.map((e) => ({ op: 'entry.state', id: e.id, state }));
-
-async function addToTabs(ctx, e) {
-  const id = uuid();
-  // saved offline right away: picked to be read later, maybe without a connection
-  await ctx.enqueue({ op: 'tab.put', id, url: e.url, title: e.title, win: '' }, { op: 'tab.recapture', id }, ...stateOps([e], 'added'));
-  toast('Added to tabs', { action: { label: 'Undo', run: () => ctx.enqueue({ op: 'tab.close', id }, ...stateOps([e], 'new')) } });
-}
 
 // Saves the entry's page to the built-in RSS group (created by the first save).
 async function save(ctx, e) {
