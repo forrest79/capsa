@@ -84,6 +84,7 @@ const ICONS = {
   plus: 'M12 5v14M5 12h14',
   save: 'M6 3h12v18l-6-4-6 4z',
   close: 'M6 6l12 12M18 6 6 18',
+  filter: 'M4 5h16l-6 7.5V19l-4-2v-4.5z',
 };
 
 // A stroked 24×24 icon (ICONS), decorative: the button around it carries the name.

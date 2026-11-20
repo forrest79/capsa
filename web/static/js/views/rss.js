@@ -1,4 +1,4 @@
-// RSS: new entries of the feeds (all, or one feed), refresh, add to tabs (or swipe left) / save to the RSS group /
+// RSS: new entries of the feeds (all, or one feed picked in the filter opened by its toolbar button), refresh, add to tabs (or swipe left) / save to the RSS group /
 // dismiss (or swipe right); recently handled entries at the bottom.
 
 import { formatDate, h, icon, swipeRow, toast } from '../dom.js';
@@ -6,17 +6,21 @@ import { RSS_GROUP, RSS_GROUP_NAME, doneEntries, feedName, feeds, newEntries, uu
 
 let els = null;
 let refreshing = false;
+let filterOpen = false;
 
 export const rssView = {
   mount(main, ctx, feedId) {
     els = {
+      title: h('h2', {}, 'New'),
+      filter: h('button', { class: 'icon filter', 'aria-label': 'Filter by feed', title: 'Filter by feed', 'aria-controls': 'rss-feeds',
+        onclick: () => { filterOpen = !filterOpen; this.update(ctx, this.feedId); } }, icon('filter')),
       refresh: h('button', { class: 'primary', onclick: () => refresh(ctx, this.feedId ? [this.feedId] : []) }, 'Refresh'),
       dismissAll: h('button', { onclick: () => dismissAll(ctx, this.feedId) }, 'Dismiss all'),
-      chips: h('div', { class: 'chips', role: 'navigation', 'aria-label': 'Feeds' }),
+      chips: h('div', { id: 'rss-feeds', class: 'chips', role: 'navigation', 'aria-label': 'Feeds' }),
       list: h('div'),
       done: h('div'),
     };
-    main.append(h('div', { class: 'toolbar' }, h('h2', {}, 'New'), els.dismissAll, els.refresh), els.chips, els.list, els.done);
+    main.append(h('div', { class: 'toolbar' }, els.title, els.filter, els.dismissAll, els.refresh), els.chips, els.list, els.done);
     this.update(ctx, feedId);
   },
 
@@ -31,7 +35,12 @@ export const rssView = {
     els.refresh.disabled = refreshing || !ctx.sync.online || !list.length;
     els.refresh.textContent = refreshing ? 'Refreshing…' : 'Refresh';
     els.dismissAll.disabled = !entries.length;
-    els.chips.hidden = list.length < 2;
+    const current = this.feedId && state.feeds[this.feedId];
+    els.title.textContent = current ? feedName(current) : 'New';
+    els.filter.hidden = list.length < 2;
+    els.filter.classList.toggle('active', !!this.feedId);
+    els.filter.setAttribute('aria-expanded', String(filterOpen));
+    els.chips.hidden = list.length < 2 || !filterOpen;
     els.chips.replaceChildren(
       chip('#/rss', 'All', all.length, !this.feedId),
       ...list.map((f) => chip(`#/rss/${f.id}`, feedName(f), count(f.id), f.id === this.feedId)));
@@ -53,8 +62,9 @@ export const rssView = {
   },
 };
 
+// A feed in the filter; picking one closes the filter.
 function chip(href, label, n, active) {
-  return h('a', { class: 'chip' + (active ? ' active' : ''), href, 'aria-current': active ? 'page' : null }, label, h('span', { class: 'count' }, String(n)));
+  return h('a', { class: 'chip' + (active ? ' active' : ''), href, 'aria-current': active ? 'page' : null, onclick: () => { filterOpen = false; } }, label, h('span', { class: 'count' }, String(n)));
 }
 
 function entryRow(ctx, state, e) {

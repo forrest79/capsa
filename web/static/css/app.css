@@ -337,6 +337,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 .chip .count { color: var(--muted); font-size: 0.8rem; }
 .chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+button.icon.filter[aria-expanded="true"] { background: var(--bg-hover); }
+button.icon.filter.active svg.icon { color: var(--accent); fill: var(--accent-soft); }
 
 .row.entry { flex-direction: column; align-items: stretch; gap: 0.4rem; padding: 0.6rem 0.75rem 0.5rem; }
 .row.entry .main { align-items: flex-start; padding: 0; }
