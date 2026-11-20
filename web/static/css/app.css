@@ -130,6 +130,9 @@ main { max-width: 760px; margin: 0 auto; padding: 0.75rem 1rem 1.5rem; }
 .toolbar input { flex: 1; }
 .toolbar select { width: auto; flex: none; }
 .toolbar h2 { flex: 1; margin: 0; font-size: 1.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toolbar h2.counted { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.toolbar h2.counted .name { overflow: hidden; text-overflow: ellipsis; }
+.toolbar h2.counted .count { flex: none; }
 
 .section { margin-bottom: 1rem; }
 .section-head {

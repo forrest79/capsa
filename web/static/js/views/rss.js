@@ -1,4 +1,4 @@
-// RSS: new entries of the feeds (all, or one feed picked in the filter opened by its toolbar button), refresh, add to tabs (or swipe left) / save to the RSS group /
+// RSS: new entries of the feeds (all, or one feed picked in the filter opened by its toolbar button; the heading counts them), refresh, add to tabs (or swipe left) / save to the RSS group /
 // dismiss (or swipe right); recently handled entries at the bottom.
 
 import { formatDate, h, icon, swipeRow, toast } from '../dom.js';
@@ -11,7 +11,8 @@ let filterOpen = false;
 export const rssView = {
   mount(main, ctx, feedId) {
     els = {
-      title: h('h2', {}, 'New'),
+      name: h('span', { class: 'name' }, 'New'),
+      count: h('span', { class: 'count' }),
       filter: h('button', { class: 'icon filter', 'aria-label': 'Filter by feed', title: 'Filter by feed', 'aria-controls': 'rss-feeds',
         onclick: () => { filterOpen = !filterOpen; this.update(ctx, this.feedId); } }, icon('filter')),
       refresh: h('button', { class: 'primary', onclick: () => refresh(ctx, this.feedId ? [this.feedId] : []) }, 'Refresh'),
@@ -20,7 +21,7 @@ export const rssView = {
       list: h('div'),
       done: h('div'),
     };
-    main.append(h('div', { class: 'toolbar' }, els.title, els.filter, els.dismissAll, els.refresh), els.chips, els.list, els.done);
+    main.append(h('div', { class: 'toolbar' }, h('h2', { class: 'counted' }, els.name, els.count), els.filter, els.dismissAll, els.refresh), els.chips, els.list, els.done);
     this.update(ctx, feedId);
   },
 
@@ -36,7 +37,8 @@ export const rssView = {
     els.refresh.textContent = refreshing ? 'Refreshing…' : 'Refresh';
     els.dismissAll.disabled = !entries.length;
     const current = this.feedId && state.feeds[this.feedId];
-    els.title.textContent = current ? feedName(current) : 'New';
+    els.name.textContent = current ? feedName(current) : 'New';
+    els.count.textContent = String(entries.length);
     els.filter.hidden = list.length < 2;
     els.filter.classList.toggle('active', !!this.feedId);
     els.filter.setAttribute('aria-expanded', String(filterOpen));

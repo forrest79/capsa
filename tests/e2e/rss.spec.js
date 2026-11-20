@@ -39,7 +39,8 @@ test('add a feed, refresh, add entries to tabs and the RSS group, dismiss with u
   // the feed filter: hidden until its button opens it, closed again by picking a feed
   const chips = page.getByRole('navigation', { name: 'Feeds' });
   const filter = page.getByRole('button', { name: 'Filter by feed' });
-  await expect(main(page).getByRole('heading', { name: `Feed ${name}.xml` })).toBeVisible();
+  // the heading always counts the shown entries
+  await expect(main(page).getByRole('heading', { name: `Feed ${name}.xml 3`, exact: true })).toBeVisible();
   await expect(chips).toBeHidden();
   await filter.click();
   await expect(filter).toHaveAttribute('aria-expanded', 'true');
@@ -47,7 +48,7 @@ test('add a feed, refresh, add entries to tabs and the RSS group, dismiss with u
   await chips.getByRole('link', { name: /^All \d+$/ }).click();
   await expect(page).toHaveURL(/#\/rss$/);
   await expect(chips).toBeHidden();
-  await expect(main(page).getByRole('heading', { name: 'New' })).toBeVisible();
+  await expect(main(page).getByRole('heading', { name: /^New \d+$/ })).toBeVisible();
   await filter.click();
   await chips.getByRole('link', { name: `Feed ${name}.xml 3` }).click();
   const entries = main(page).getByRole('list', { name: 'New entries' });
