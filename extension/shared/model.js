@@ -35,12 +35,29 @@ export function uuid() {
   return crypto.randomUUID();
 }
 
+// The limits and checks of internal/store/ops.go.
+const MAX_URL = 8192;
+const MAX_TITLE = 1000;
+const MAX_NAME = 200;
+const MAX_FAVICON = 32 << 10;
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 export function isSyncableUrl(url) {
-  return /^https?:\/\/[^/]/i.test(url || '');
+  return typeof url === 'string' && url.length <= MAX_URL && /^https?:\/\/[^/]/i.test(url);
 }
+
+// A trimmed string of at most limit characters (setString in ops.go).
+const text = (v, limit) => [...String(v).trim()].slice(0, limit).join('');
+// http(s) URLs and small data:image URLs; anything else clears the favicon (setFavicon in ops.go).
+const favicon = (v) => (new TextEncoder().encode(v).length <= MAX_FAVICON && (isSyncableUrl(v) || String(v).startsWith('data:image/')) ? v : '');
 
 const set = (rec, op, fields) => {
   for (const f of fields) if (op[f] !== undefined && op[f] !== null) rec[f] = op[f];
+};
+// title and favicon of a tab or an item
+const setPage = (rec, op) => {
+  if (op.title != null) rec.title = text(op.title, MAX_TITLE);
+  if (op.favicon != null) rec.favicon = favicon(op.favicon);
 };
 const maxPos = (recs) => recs.reduce((m, r) => Math.max(m, r.pos), -1);
 
@@ -50,31 +67,36 @@ export function applyOps(state, ops, now = Date.now()) {
   const tab = (id) => (s.tabs[id] ? (s.tabs[id] = { ...s.tabs[id] }) : null);
   const item = (id) => (s.items[id] ? (s.items[id] = { ...s.items[id] }) : null);
   for (const op of ops) {
+    if (op.op !== 'tabs.order' && !ID.test(op.id ?? '')) continue;
     switch (op.op) {
       case 'tab.put': {
         let t = tab(op.id);
-        if (t?.closed) break;
-        if (!t) {
-          if (!isSyncableUrl(op.url)) break;
-          t = s.tabs[op.id] = { id: op.id, url: '', title: '', favicon: '', win: '', pinned: false, snapshot: null, wantSnapshot: 0, closed: 0, created: now, pos: maxPos(Object.values(s.tabs)) + 1 };
+        if (t?.closed || (!t && op.url == null) || (op.url != null && !isSyncableUrl(op.url))) break;
+        if (!t) t = s.tabs[op.id] = { id: op.id, url: '', title: '', favicon: '', win: '', pinned: false, snapshot: null, wantSnapshot: 0, closed: 0, created: now, pos: maxPos(Object.values(s.tabs)) + 1 };
+        if (op.url != null) {
+          if (t.url && op.url !== t.url) Object.assign(t, { snapshot: null, wantSnapshot: 0 });
+          t.url = op.url;
         }
-        if (op.url && t.url && op.url !== t.url) Object.assign(t, { snapshot: null, wantSnapshot: 0 });
-        set(t, op, ['url', 'title', 'favicon', 'win', 'pinned', 'pos']);
+        setPage(t, op);
+        if (op.win != null && (op.win === '' || ID.test(op.win))) t.win = op.win;
+        set(t, op, ['pinned', 'pos']);
         t.updated = now;
         break;
       }
-      case 'tab.close': { const t = tab(op.id); if (t && !t.closed) t.closed = now; break; }
-      case 'tab.restore': { const t = tab(op.id); if (t) t.closed = 0; break; }
-      case 'tab.recapture': { const t = tab(op.id); if (t && !t.closed) t.wantSnapshot = now; break; }
+      case 'tab.close': { const t = tab(op.id); if (t && !t.closed) Object.assign(t, { closed: now, updated: now }); break; }
+      case 'tab.restore': { const t = tab(op.id); if (t?.closed) Object.assign(t, { closed: 0, updated: now }); break; }
+      case 'tab.recapture': { const t = tab(op.id); if (t && !t.closed) Object.assign(t, { wantSnapshot: now, updated: now }); break; }
       case 'tabs.order':
         op.ids.forEach((id, i) => { const t = tab(id); if (t) t.pos = i; });
         break;
       case 'window.put':
         s.windows[op.id] = { id: op.id, name: '', pos: Object.keys(s.windows).length, ...s.windows[op.id] };
-        set(s.windows[op.id], op, ['name', 'pos']);
+        if (op.name != null) s.windows[op.id].name = text(op.name, MAX_NAME);
+        set(s.windows[op.id], op, ['pos']);
         break;
       case 'group.put': {
-        const name = op.id === RSS_GROUP ? RSS_GROUP_NAME : op.name?.trim(); // the RSS group cannot be renamed
+        // the RSS group cannot be renamed
+        const name = op.id === RSS_GROUP ? RSS_GROUP_NAME : op.name != null ? text(op.name, MAX_NAME) : '';
         let g = s.groups[op.id];
         if (g?.deleted) break;
         if (!g) {
@@ -90,9 +112,9 @@ export function applyOps(state, ops, now = Date.now()) {
       case 'group.delete': {
         const g = s.groups[op.id];
         if (!g || g.deleted || op.id === RSS_GROUP) break;
-        s.groups[op.id] = { ...g, deleted: now };
+        s.groups[op.id] = { ...g, deleted: now, updated: now };
         for (const it of Object.values(s.items)) {
-          if (it.group === op.id && !it.deleted) s.items[it.id] = { ...it, deleted: now };
+          if (it.group === op.id && !it.deleted) s.items[it.id] = { ...it, deleted: now, updated: now };
         }
         break;
       }
@@ -100,38 +122,36 @@ export function applyOps(state, ops, now = Date.now()) {
         let it = item(op.id);
         const group = op.group ?? it?.group;
         if (!s.groups[group] || s.groups[group].deleted || it?.deleted) break;
+        if ((!it && op.url == null) || (op.url != null && !isSyncableUrl(op.url))) break;
         const inGroup = () => Object.values(s.items).filter((i) => i.group === group);
-        if (!it) {
-          if (!isSyncableUrl(op.url)) break;
-          it = s.items[op.id] = { id: op.id, group, url: '', title: '', favicon: '', snapshot: null, wantSnapshot: 0, deleted: 0, created: now, pos: maxPos(inGroup()) + 1 };
+        if (!it) it = s.items[op.id] = { id: op.id, group, url: '', title: '', favicon: '', snapshot: null, wantSnapshot: 0, deleted: 0, created: now, pos: maxPos(inGroup()) + 1 };
+        if (op.url != null) {
+          if (it.url && op.url !== it.url) it.snapshot = null;
+          it.url = op.url;
         }
-        if (op.url && it.url && op.url !== it.url) it.snapshot = null;
-        if (it.group !== group && op.pos === undefined) it.pos = maxPos(inGroup()) + 1;
+        if (it.group !== group && op.pos == null) it.pos = maxPos(inGroup()) + 1;
         it.group = group;
-        set(it, op, ['url', 'title', 'favicon', 'pos']);
+        setPage(it, op);
+        set(it, op, ['pos']);
         it.updated = now;
         break;
       }
-      case 'item.delete': { const it = item(op.id); if (it && !it.deleted) it.deleted = now; break; }
-      case 'item.recapture': { const it = item(op.id); if (it && !it.deleted) it.wantSnapshot = now; break; }
+      case 'item.delete': { const it = item(op.id); if (it && !it.deleted) Object.assign(it, { deleted: now, updated: now }); break; }
+      case 'item.recapture': { const it = item(op.id); if (it && !it.deleted) Object.assign(it, { wantSnapshot: now, updated: now }); break; }
       case 'feed.put': {
         let f = s.feeds[op.id];
-        if (f?.deleted) break;
-        if (!f) {
-          if (!isSyncableUrl(op.url)) break;
-          f = { id: op.id, url: '', name: '', title: '', site: '', fetched: 0, error: '', deleted: 0, created: now, pos: maxPos(Object.values(s.feeds)) + 1 };
-        }
-        if (op.url !== undefined && !isSyncableUrl(op.url)) break;
+        if (f?.deleted || (!f && op.url == null) || (op.url != null && !isSyncableUrl(op.url))) break;
+        if (!f) f = { id: op.id, url: '', name: '', title: '', site: '', fetched: 0, error: '', deleted: 0, created: now, pos: maxPos(Object.values(s.feeds)) + 1 };
         f = s.feeds[op.id] = { ...f };
-        if (typeof op.name === 'string') f.name = op.name.trim();
+        if (op.name != null) f.name = text(op.name, MAX_NAME);
         set(f, op, ['url', 'pos']);
         f.updated = now;
         break;
       }
-      case 'feed.delete': { const f = s.feeds[op.id]; if (f && !f.deleted) s.feeds[op.id] = { ...f, deleted: now }; break; }
+      case 'feed.delete': { const f = s.feeds[op.id]; if (f && !f.deleted) s.feeds[op.id] = { ...f, deleted: now, updated: now }; break; }
       case 'entry.state': {
         const e = s.entries[op.id];
-        if (e && ENTRY_STATES.includes(op.state)) s.entries[op.id] = { ...e, state: op.state, updated: now };
+        if (e && ENTRY_STATES.includes(op.state) && e.state !== op.state) s.entries[op.id] = { ...e, state: op.state, updated: now };
         break;
       }
     }

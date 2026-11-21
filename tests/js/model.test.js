@@ -227,3 +227,50 @@ test('opmlFeeds', async () => {
     { url: 'https://c.cz/c', name: '' },
   ]);
 });
+
+test('applyOps trims, limits and validates like ops.go', () => {
+  const base = applyOps(emptyState(), [
+    { op: 'tab.put', id: 'a', url: 'https://a.cz/', title: '  A  ', favicon: 'javascript:x', win: 'bad id!' },
+    { op: 'tab.put', id: 'b', url: 'https://b.cz/', title: 'x'.repeat(1200), favicon: 'data:image/png;base64,AA', win: 'w1' },
+    { op: 'tab.put', id: 'c', url: `https://c.cz/${'x'.repeat(9000)}` },
+    { op: 'tab.put', id: 'bad id', url: 'https://d.cz/' },
+    { op: 'window.put', id: 'w1', name: '  Work  ' },
+    { op: 'group.put', id: 'g', name: ` ${'ž'.repeat(250)} ` },
+    { op: 'item.put', id: 'i', group: 'g', url: 'https://i.cz/', favicon: `data:image/png;base64,${'A'.repeat(40000)}` },
+    { op: 'feed.put', id: 'f', url: 'https://f.cz/feed', name: ' Feed ' },
+  ], 10);
+  assert.equal(base.tabs.a.title, 'A');
+  assert.equal(base.tabs.a.favicon, '');
+  assert.equal(base.tabs.a.win, '');
+  assert.equal(base.tabs.b.title.length, 1000);
+  assert.equal(base.tabs.b.favicon, 'data:image/png;base64,AA');
+  assert.equal(base.tabs.b.win, 'w1');
+  assert.equal(base.tabs.c, undefined, 'URL too long');
+  assert.equal(base.tabs['bad id'], undefined);
+  assert.equal(base.windows.w1.name, 'Work');
+  assert.equal(base.groups.g.name, 'ž'.repeat(200));
+  assert.equal(base.items.i.favicon, '');
+  assert.equal(base.feeds.f.name, 'Feed');
+
+  const s = applyOps(base, [
+    { op: 'tab.put', id: 'a', url: 'chrome://newtab', title: 'ignored' },
+    { op: 'item.put', id: 'i', url: 'ftp://i.cz/', title: 'ignored' },
+    { op: 'feed.put', id: 'f', url: null, name: 'Renamed' },
+    { op: 'tab.close', id: 'b' },
+    { op: 'tab.recapture', id: 'a' },
+    { op: 'item.recapture', id: 'i' },
+  ], 20);
+  assert.equal(s.tabs.a.url, 'https://a.cz/', 'an invalid URL skips the operation');
+  assert.equal(s.tabs.a.title, 'A');
+  assert.equal(s.items.i.title, '');
+  assert.equal(s.feeds.f.name, 'Renamed', 'url: null keeps the URL');
+  assert.equal(s.feeds.f.url, 'https://f.cz/feed');
+  assert.equal(s.tabs.b.updated, 20);
+  assert.equal(s.tabs.a.updated, 20);
+  assert.equal(s.items.i.updated, 20);
+
+  const r = applyOps(s, [{ op: 'tab.restore', id: 'a' }, { op: 'tab.restore', id: 'b' }, { op: 'item.delete', id: 'i' }], 30);
+  assert.equal(r.tabs.a.updated, 20, 'restoring an open tab changes nothing');
+  assert.equal(r.tabs.b.updated, 30);
+  assert.equal(r.items.i.updated, 30);
+});
