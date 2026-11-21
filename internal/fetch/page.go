@@ -97,6 +97,11 @@ func (in *inliner) element(n *html.Node) {
 	}
 	switch n.DataAtom {
 	case atom.Link:
+		// A preloaded stylesheet is switched to rel="stylesheet" by a script (onload) the snapshot does not have.
+		if rel := attr(n, "rel"); hasToken(rel, "preload") && strings.EqualFold(attr(n, "as"), "style") {
+			setAttr(n, "rel", "stylesheet")
+			removeAttr(n, "as")
+		}
 		if hasToken(attr(n, "rel"), "stylesheet") {
 			if uri := in.resource(attr(n, "href"), in.base, 0); uri != "" {
 				setAttr(n, "href", uri)

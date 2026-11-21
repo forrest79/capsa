@@ -129,6 +129,7 @@ func TestPage(t *testing.T) {
 			// "Žluťoučký" in windows-1250
 			w.Write([]byte(`<!doctype html><html><head><meta charset="windows-1250">` +
 				`<base href="/sub/"><link rel="stylesheet" href="main.css"><link rel="preload" href="x.js">` +
+				`<link rel="preload" href="late.css" as="style" media="screen" onload="this.rel='stylesheet'">` +
 				`<style>h1 { background: url('../img/a.png#frag') }</style><script>evil()</script></head>` +
 				`<body onload="x()"><h1>` + "\x8elu\x9dou\xe8k\xfd" + `</h1>` +
 				`<img src="../img/a.png" srcset="../img/big.png 2x"><img src="data:image/gif;base64,R0lG" data-src="/img/a.png">` +
@@ -139,6 +140,9 @@ func TestPage(t *testing.T) {
 		case "/sub/main.css":
 			w.Header().Set("Content-Type", "text/css")
 			w.Write([]byte(`@import "nested.css"; body { color: red; background: url(data:image/png;base64,AA==) }`))
+		case "/sub/late.css":
+			w.Header().Set("Content-Type", "text/css")
+			w.Write([]byte(`h2 { color: blue }`))
 		case "/sub/nested.css":
 			w.Header().Set("Content-Type", "text/css")
 			w.Write([]byte(`p { background: url("/img/a.png") }`))
@@ -171,6 +175,8 @@ func TestPage(t *testing.T) {
 		`<img src="` + img + `" alt="ns"/>`,
 		`/img/missing.png`,
 		`<link rel="stylesheet" href="data:text/css;charset=utf-8;base64,`,
+		// a preloaded stylesheet becomes a stylesheet (its onload script is removed)
+		`<link rel="stylesheet" href="data:text/css;charset=utf-8;base64,` + base64.StdEncoding.EncodeToString([]byte(`h2 { color: blue }`)) + `" media="screen"/>`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
