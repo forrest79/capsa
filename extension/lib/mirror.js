@@ -67,6 +67,17 @@ export function matchTabs(local, remote) {
   };
 }
 
+// Open server tabs ([{id, url, win, pinned}]) that are not open in this browser (linked: the synced ids of its tabs).
+export function missingTabs(open, linked, includePinned) {
+  return open.filter((r) => !linked.has(r.id) && (includePinned || !r.pinned));
+}
+
+// The missing server tab a new local tab shows (the same URL), preferably one of its window; undefined when none.
+export function missingFor(missing, url, win) {
+  const same = missing.filter((r) => normalizeUrl(r.url) === normalizeUrl(url));
+  return same.find((r) => r.win === win) || same[0];
+}
+
 // The favicon worth sending: http(s) or a small data:image URL.
 export function faviconOf(tab) {
   const f = tab.favIconUrl || '';

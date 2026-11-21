@@ -40,7 +40,7 @@ const test = base.extend({
 const browserTabs = (sw) => sw.evaluate(async () => (await chrome.tabs.query({})).map((t) => ({ id: t.id, url: t.url || t.pendingUrl, windowId: t.windowId, discarded: t.discarded })));
 const urls = async (sw) => (await browserTabs(sw)).map((t) => t.url);
 
-// Tests share the server: every test starts with an empty session (a new browser would open all its tabs)
+// Tests share the server: every test starts with an empty session (a new browser would list all its tabs)
 // and no groups nor pages (the extension would capture them; the RSS group cannot be deleted, only emptied).
 async function emptySession() {
   const desk = await device('Phone');
@@ -56,8 +56,11 @@ async function emptySession() {
 
 async function connect(context, sw) {
   const id = new URL(sw.url()).host;
-  const page = await context.newPage();
-  await page.goto(`chrome-extension://${id}/options.html`);
+  // on a new profile the extension opens its options page itself, which may take over this navigation
+  const url = `chrome-extension://${id}/options.html`;
+  const page = context.pages().find((p) => p.url() === url) || await context.newPage();
+  if (page.url() !== url) await page.goto(url).catch(() => {});
+  await expect(page).toHaveURL(url);
   await page.getByLabel('Server URL').fill(BASE);
   await page.getByLabel('Username').fill('test');
   await page.getByLabel('Password').fill('secret');
@@ -70,7 +73,11 @@ async function connect(context, sw) {
   return id;
 }
 
-test('mirrors tabs both ways', async ({ context, sw }) => {
+// Server tabs not open in the browser (as listed in the popup).
+const missing = (sw) => sw.evaluate(() => engine.missing().map((t) => t.url));
+const badge = (sw) => sw.evaluate(() => chrome.action.getBadgeText({}));
+
+test('mirrors tabs to the server; tabs from elsewhere are only listed until opened', async ({ context, sw }) => {
   const desk = await emptySession();
   const pre = unique('pre');
   const first = context.pages()[0] || await context.newPage();
@@ -83,7 +90,7 @@ test('mirrors tabs both ways', async ({ context, sw }) => {
   const preTab = st.tabs.find((t) => t.url === `https://${pre}.example/`);
   expect(st.windows.some((w) => w.id === preTab.win)).toBe(true);
 
-  // new tab, navigation, close
+  // new tab, navigation; closing it in the browser keeps it on the server
   const a = unique('a');
   const page = await context.newPage();
   await page.goto(`https://${a}.example/`);
@@ -93,30 +100,82 @@ test('mirrors tabs both ways', async ({ context, sw }) => {
   await page.goto(`https://${b}.example/`);
   await expect.poll(async () => (await desk.tab(aId)).url).toBe(`https://${b}.example/`);
   await page.close();
-  await expect.poll(async () => (await desk.tab(aId)).closed).toBeGreaterThan(0);
+  await expect.poll(() => missing(sw)).toEqual([`https://${b}.example/`]);
+  await expect.poll(() => badge(sw)).toBe('1');
+  expect((await desk.tab(aId)).closed).toBe(0);
 
-  // a tab added on the phone opens in the browser
+  // opened again by hand: it takes its server tab back, no duplicate
+  await (await context.newPage()).goto(`https://${b}.example/`);
+  await expect.poll(() => missing(sw)).toEqual([]);
+  await expect.poll(() => badge(sw)).toBe('');
+  await new Promise((r) => setTimeout(r, 1000));
+  expect((await desk.state()).tabs.filter((t) => !t.closed && t.url === `https://${b}.example/`).map((t) => t.id)).toEqual([aId]);
+
+  // a tab added on the phone is not opened, only listed
   const p = unique('phone');
   await desk.ops({ op: 'tab.put', id: p, url: `https://${p}.example/`, title: 'From phone', win: '' });
+  await expect.poll(() => missing(sw)).toEqual([`https://${p}.example/`]);
+  await expect.poll(() => badge(sw)).toBe('1');
+  expect(await urls(sw)).not.toContain(`https://${p}.example/`);
+  // …until it is opened from the list (loaded, in this window) and moves to the desktop window's section
+  await sw.evaluate((id) => engine.queue(() => engine.openMissing(id)), p);
   await expect.poll(() => urls(sw)).toContain(`https://${p}.example/`);
-  // unloaded until used (the URL is kept)
-  await expect.poll(async () => (await browserTabs(sw)).find((t) => t.url === `https://${p}.example/`)?.discarded).toBe(true);
-  // …and moves to the desktop window's section
   await expect.poll(async () => (await desk.tab(p)).win).not.toBe('');
+  expect(await missing(sw)).toEqual([]);
 
-  // closed on the phone → closed in the browser
+  // closed (deleted) on the phone → closed in the browser
   await desk.ops({ op: 'tab.close', id: preTab.id });
   await expect.poll(() => urls(sw)).not.toContain(`https://${pre}.example/`);
 
-  // restored on the phone → opened again
+  // restored on the phone → listed, not opened
   await desk.ops({ op: 'tab.restore', id: preTab.id });
-  await expect.poll(() => urls(sw)).toContain(`https://${pre}.example/`);
-  // no duplicates on the server
-  const open = (await desk.state()).tabs.filter((t) => !t.closed && t.url === `https://${pre}.example/`);
-  expect(open.length).toBe(1);
+  await expect.poll(() => missing(sw)).toEqual([`https://${pre}.example/`]);
+  expect(await urls(sw)).not.toContain(`https://${pre}.example/`);
 });
 
-test('reconciliation after a pause: server tabs open, local tabs are added, nothing is duplicated', async ({ context, sw }) => {
+test('popup: tabs not open here are opened or deleted one by one; the current tab is deleted; restore opens it', async ({ context, sw }) => {
+  const desk = await emptySession();
+  const page = context.pages()[0] || await context.newPage();
+  const cur = unique('cur');
+  await page.goto(`https://${cur}.example/`);
+  const ext = await connect(context, sw);
+  await expect.poll(async () => (await desk.state()).tabs.some((t) => t.url === `https://${cur}.example/` && !t.closed)).toBe(true);
+  const curId = (await desk.state()).tabs.find((t) => t.url === `https://${cur}.example/` && !t.closed).id;
+  const x = unique('x');
+  const y = unique('y');
+  await desk.ops(
+    { op: 'tab.put', id: x, url: `https://${x}.example/`, title: `Tab ${x}`, win: '' },
+    { op: 'tab.put', id: y, url: `https://${y}.example/`, title: `Tab ${y}`, win: '' },
+  );
+  await expect.poll(async () => (await missing(sw)).length).toBe(2);
+
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${ext}/popup.html`);
+  await expect(popup.getByText('Not open in this browser (2)')).toBeVisible();
+  await popup.getByRole('button', { name: `Open Tab ${x}` }).click();
+  await expect.poll(() => urls(sw)).toContain(`https://${x}.example/`);
+  await expect(popup.getByText('Not open in this browser (1)')).toBeVisible();
+  await popup.getByRole('button', { name: `Delete Tab ${y}` }).click();
+  await expect.poll(async () => (await desk.tab(y)).closed).toBeGreaterThan(0);
+  await expect(popup.locator('#missing-section')).toBeHidden();
+  await expect(popup.locator('#closed').getByText(`Tab ${y}`)).toBeVisible();
+
+  // Delete on the current tab removes it from the session and closes it
+  await page.bringToFront();
+  await popup.reload();
+  await popup.locator('#delete-current').click();
+  await expect.poll(async () => (await desk.tab(curId)).closed).toBeGreaterThan(0);
+  await expect.poll(() => urls(sw)).not.toContain(`https://${cur}.example/`);
+
+  // Recently removed → Restore opens it in this browser
+  await popup.reload();
+  await popup.locator('#closed li', { hasText: `Tab ${y}` }).getByRole('button', { name: 'Restore' }).click();
+  await expect.poll(async () => (await desk.tab(y)).closed).toBe(0);
+  await expect.poll(() => urls(sw)).toContain(`https://${y}.example/`);
+  expect(await missing(sw)).toEqual([]);
+});
+
+test('reconciliation after a pause: local tabs are added, server tabs are listed, nothing is duplicated', async ({ context, sw }) => {
   const desk = await emptySession();
   const keep = unique('keep');
   await (context.pages()[0] || await context.newPage()).goto(`https://${keep}.example/`);
@@ -130,40 +189,18 @@ test('reconciliation after a pause: server tabs open, local tabs are added, noth
   const page = await context.newPage();
   await page.goto(`https://${loc}.example/`);
   await new Promise((r) => setTimeout(r, 1000));
-  expect(await urls(sw)).not.toContain(`https://${remote}.example/`);
   expect((await desk.state()).tabs.some((t) => t.url === `https://${loc}.example/`)).toBe(false);
 
   // like a browser start: links are gone, the tabs are paired again by URL
   await sw.evaluate(() => { engine.links.clear(); return engine.setSettings({ paused: false }); });
-  await expect.poll(() => urls(sw)).toContain(`https://${remote}.example/`);
   await expect.poll(async () => (await desk.state()).tabs.some((t) => t.url === `https://${loc}.example/` && !t.closed)).toBe(true);
+  await expect.poll(() => missing(sw)).toEqual([`https://${remote}.example/`]);
+  expect(await urls(sw)).not.toContain(`https://${remote}.example/`);
   const st = await desk.state();
   for (const u of [keep, remote, loc]) expect(st.tabs.filter((t) => !t.closed && t.url === `https://${u}.example/`).length, u).toBe(1);
-  expect((await urls(sw)).filter((u) => u === `https://${keep}.example/`).length).toBe(1);
 });
 
-test('closing the last window keeps the tabs in the session', async ({ context, sw }) => {
-  const desk = await emptySession();
-  const q = unique('quit');
-  await (context.pages()[0] || await context.newPage()).goto(`https://${q}.example/`);
-  await connect(context, sw);
-  await expect.poll(async () => (await desk.state()).tabs.some((t) => t.url === `https://${q}.example/` && !t.closed)).toBe(true);
-  const id = (await desk.state()).tabs.find((t) => t.url === `https://${q}.example/` && !t.closed).id;
-  // only the window with the tab stays open
-  for (const p of context.pages()) if (p.url() !== `https://${q}.example/`) await p.close();
-  // the browser fires onRemoved with isWindowClosing for every tab of the last window
-  const closed = await sw.evaluate(async ({ url, id }) => {
-    const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
-    await engine.onTabRemoved(tab.id, { windowId: tab.windowId, isWindowClosing: true });
-    await new Promise((resolve) => setTimeout(resolve, 2500)); // the tabs of a closed window wait a while
-    await engine.chain;
-    return engine.sync.pending().some((op) => op.op === 'tab.close' && op.id === id);
-  }, { url: `https://${q}.example/`, id });
-  expect(closed).toBe(false);
-  expect((await desk.tab(id)).closed).toBe(0);
-});
-
-test('closing a window closes its tabs; quitting with more windows (closed one by one) keeps them', async ({ context, sw }) => {
+test('closing a window or the last window keeps its tabs in the session', async ({ context, sw }) => {
   const desk = await emptySession();
   const a = unique('wina');
   const b = unique('winb');
@@ -178,22 +215,18 @@ test('closing a window closes its tabs; quitting with more windows (closed one b
   const winB = await sw.evaluate(async (url) => (await chrome.windows.create({ url })).id, `https://${b}.example/`);
   const idB = await synced(b);
 
-  // another window stays open: the tab of the closed window is closed on the server
   await sw.evaluate((id) => chrome.windows.remove(id), winB);
-  await expect.poll(async () => (await desk.tab(idB)).closed).toBeGreaterThan(0);
+  await expect.poll(() => missing(sw)).toEqual([`https://${b}.example/`]);
 
-  // quitting: the browser closes the window with the tab while another one is still open, then that one
-  const winC = await sw.evaluate(async () => (await chrome.windows.create({ url: 'about:blank' })).id);
-  const closed = await sw.evaluate(async ({ url, id, winC }) => {
+  // the last window: the browser fires onRemoved for its tabs
+  await sw.evaluate(async (url) => {
     const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
-    await engine.onTabRemoved(tab.id, { windowId: tab.windowId, isWindowClosing: true });
-    await chrome.windows.remove(winC);
-    await new Promise((resolve) => setTimeout(resolve, 2500));
-    await engine.chain;
-    return engine.sync.pending().some((op) => op.op === 'tab.close' && op.id === id);
-  }, { url: `https://${a}.example/`, id: idA, winC });
-  expect(closed).toBe(false);
+    await engine.queue(() => engine.onTabRemoved(tab.id));
+  }, `https://${a}.example/`);
+  expect(await sw.evaluate(() => engine.sync.pending().some((op) => op.op === 'tab.close'))).toBe(false);
+  await new Promise((r) => setTimeout(r, 500));
   expect((await desk.tab(idA)).closed).toBe(0);
+  expect((await desk.tab(idB)).closed).toBe(0);
 });
 
 test('a replaced tab keeps its link; a service worker start closes a leftover capture window', async ({ context, sw }) => {
@@ -239,7 +272,8 @@ test('saving to a group captures the page; the capture queue loads pages that ar
   const item = (await desk.state()).items.find((i) => i.group === gid);
   const html = await (await desk.api.get(`/api/snapshots/${item.id}`)).text();
   expect(html).toContain(`Content of ${s}.example`);
-  await expect.poll(() => urls(sw)).not.toContain(`https://${s}.example/`); // closed after saving
+  await expect.poll(() => urls(sw)).not.toContain(`https://${s}.example/`); // closed after saving…
+  expect((await desk.state()).tabs.some((t) => t.url === `https://${s}.example/` && !t.closed)).toBe(false); // …and removed
 
   // an item added elsewhere is captured in the hidden capture window, which is never synchronized
   const other = unique('later');
@@ -326,7 +360,7 @@ test('popup lists groups and saves to a new group', async ({ context, sw }) => {
   await expect(popup.locator('#groups').getByText(name)).toBeVisible();
 });
 
-test('browser restart: the session survives quitting, tabs come back without duplicates', async ({ dir }) => {
+test('browser restart: the session survives quitting, Open all brings the tabs back without duplicates', async ({ dir }) => {
   const desk = await emptySession();
   let context = await launch(dir);
   let sw = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
@@ -345,10 +379,13 @@ test('browser restart: the session survives quitting, tabs come back without dup
   await new Promise((r) => setTimeout(r, 500));
   expect((await desk.state()).tabs.filter((t) => !t.closed).length).toBe(3); // quitting closed nothing
 
-  // the restarted browser (here not restoring its tabs) opens the whole session
+  // the restarted browser (here not restoring its tabs) lists the whole session; Open all opens it
   context = await launch(dir);
   sw = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const wanted = [t1, t2, t3].map((x) => `https://${x}.example/`);
+  await expect.poll(async () => (await missing(sw)).sort()).toEqual(wanted.sort());
+  await expect.poll(() => badge(sw)).toBe('3');
+  await sw.evaluate(() => engine.queue(() => engine.openMissing()));
   await expect.poll(async () => (await urls(sw)).filter((u) => wanted.includes(u)).sort()).toEqual(wanted.sort());
   await new Promise((r) => setTimeout(r, 1500));
   const open = (await desk.state()).tabs.filter((t) => !t.closed);

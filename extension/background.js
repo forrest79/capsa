@@ -19,7 +19,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.url !== undefined || info.pinned !== undefined) run(() => engine.onTabChanged(tabId));
   else if (info.title !== undefined || info.favIconUrl !== undefined || info.status === 'complete') ready.then(() => engine.tabUpdated(tabId));
 });
-chrome.tabs.onRemoved.addListener((tabId, info) => run(() => engine.onTabRemoved(tabId, info)));
+chrome.tabs.onRemoved.addListener((tabId) => run(() => engine.onTabRemoved(tabId)));
 chrome.tabs.onMoved.addListener(() => ready.then(() => engine.scheduleOrder()));
 chrome.tabs.onAttached.addListener((tabId) => {
   run(() => engine.onTabChanged(tabId));
@@ -72,7 +72,10 @@ async function handle(msg) {
     }
     case 'cancelPending': return chrome.storage.session.remove('pendingSave');
     case 'openGroup': needSync(); return engine.openGroup(msg);
-    case 'restore': needSync(); return engine.sync.enqueue({ op: 'tab.restore', id: msg.id });
+    case 'openMissing': needSync(); return engine.queue(() => engine.openMissing(msg.id));
+    case 'deleteTab': needSync(); return engine.queue(() => engine.deleteTab(msg.id));
+    case 'deleteCurrentTab': needSync(); return engine.queue(() => engine.deleteCurrentTab());
+    case 'restore': needSync(); return engine.queue(() => engine.restoreTab(msg.id));
     default: throw new Error('unknown message ' + msg.type);
   }
 }

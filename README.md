@@ -2,8 +2,8 @@
 
 Your desktop Chrome tabs, synchronized with your phone, and back again.
 
-- **Synchronized tabs:** the browser extension mirrors the tabs of desktop Chrome to your server. The phone app shows them by window. Tap a tab to open it in Chrome. Close a tab on the phone and it closes on the desktop. Add a page on the phone (*Share → Capsa*, or **+**) and it opens on the desktop.
-- **Recently closed:** closed tabs are kept for 30 days and can be restored from any device.
+- **Synchronized tabs:** the browser extension mirrors the tabs of desktop Chrome to your server. The phone app shows them by window. Tap a tab to open it in Chrome. Close (delete) a tab on the phone and it closes on the desktop. Closing a tab in the browser does not remove it: it is only not open there. Add a page on the phone (*Share → Capsa*, or **+**) and the extension shows it on its toolbar icon and in its popup (*Not open in this browser*), where you open the tabs one by one or all at once.
+- **Recently removed:** deleted tabs are kept for 30 days and can be restored from any device.
 - **Groups:** save tabs into named groups (from the extension popup, the right-click menu, or the phone), optionally closing them. Open a whole group as tabs again.
 - **Offline reading:** every page saved in a group is kept offline, nothing to set up. A tab is kept offline only when you ask: *Save offline* in its ⋮ menu in the app, or in the extension's popup (a tab moving to another page stops being saved). The server saves a copy of every page at once (no desktop needed). The desktop extension then replaces it with the page as rendered in the browser (logged-in content too). The phone stores the snapshots, so they can be read without a connection (📄).
 - **RSS reader:** add RSS/Atom feeds in the *RSS* part of the app (or import an OPML file in *Settings*). *Refresh* fetches them on the server; add new links to your tabs or to a group one by one, or dismiss them.
@@ -15,10 +15,10 @@ Chrome on Android has no extensions, and no app can see its tabs. The phone side
 ## How synchronization behaves
 
 - Every tab with an `http(s)` URL in normal (not incognito) windows is synchronized. Pinned tabs are left out unless you turn them on in the extension options.
-- **Quitting the browser closes nothing.** On the next start, the extension pairs the browser's tabs with the server's by URL and opens the missing ones. This works whether or not Chrome is set to *Continue where you left off*. Tabs added on the phone in the meantime appear too.
-- A tab closed on one device stays closed even if another device updates it later.
-- Tabs from other devices open unloaded (like Chrome's session restore) and load when you switch to them.
-- A second computer with the extension mirrors the same session.
+- **Closing tabs, windows or the whole browser removes nothing.** Tabs leave the session only with *Delete* (✕ in the app, *Delete* in the popup). On the next start, the extension pairs the browser's tabs with the server's by URL; the others are listed in the popup (*Open all* brings them back, also when Chrome is not set to *Continue where you left off*). Reopening a closed tab links it back, no duplicate.
+- A tab deleted on one device stays deleted even if another device updates it later.
+- *Open all* opens the tabs unloaded (like Chrome's session restore); they load when you switch to them.
+- A second computer with the extension shares the same session: the tabs of the other computer are listed in its popup.
 - *Pause sync* stops mirroring. On resume, the browser and the server are merged like at a browser start.
 - The phone app works offline: changes are kept and sent when the connection is back.
 
@@ -142,7 +142,7 @@ On the server itself: build, then `sudo install -m 755 bin/capsa /usr/local/bin/
 
 When you connect, the browser's tabs and the server's tabs are merged: tabs from your other devices open in this browser.
 
-The popup (toolbar icon) shows the status, saves the current tab offline (*Save offline*), and lets you save the current, selected or all tabs of the window to a group (optionally closing them). It also lists groups (open, number of captured pages) and recently closed tabs, and can pause synchronization. Right-click a page or a link: *Save to group ▸*.
+The popup (toolbar icon) shows the status, saves the current tab offline (*Save offline*) or deletes it, lists the tabs not open in this browser (*Open*, *Delete*, *Open all*; their number is on the icon), and lets you save the current, selected or all tabs of the window to a group (optionally closing them). It also lists groups (open, number of captured pages) and recently removed tabs (*Restore*), and can pause synchronization. Right-click a page or a link: *Save to group ▸*.
 
 ### Phone: the web app
 

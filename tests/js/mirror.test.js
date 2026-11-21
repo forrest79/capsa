@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { faviconOf, matchTabs, normalizeUrl, sameOrder, tabUpdate } from '../../extension/lib/mirror.js';
+import { faviconOf, matchTabs, missingFor, missingTabs, normalizeUrl, sameOrder, tabUpdate } from '../../extension/lib/mirror.js';
 
 const L = (id, windowId, url) => ({ id, windowId, url });
 const R = (id, url, win = '') => ({ id, url, win });
@@ -63,4 +63,21 @@ test('sameOrder', () => {
   assert.ok(sameOrder(['a', 'b'], ['a', 'b']));
   assert.ok(!sameOrder(['a', 'b'], ['b', 'a']));
   assert.ok(!sameOrder(['a'], ['a', 'b']));
+});
+
+test('missingTabs: open server tabs without a local tab, pinned ones only when included', () => {
+  const open = [
+    { id: 'a', url: 'https://a.cz/' }, { id: 'b', url: 'https://b.cz/' },
+    { id: 'p', url: 'https://p.cz/', pinned: true }, { id: 'c', url: 'https://c.cz/' },
+  ];
+  assert.deepEqual(missingTabs(open, new Set(['b']), false).map((r) => r.id), ['a', 'c']);
+  assert.deepEqual(missingTabs(open, new Set(['b']), true).map((r) => r.id), ['a', 'p', 'c']);
+  assert.deepEqual(missingTabs(open, new Set(['a', 'b', 'c']), false), []);
+});
+
+test('missingFor: the same URL (without the fragment), preferably of the same window', () => {
+  const missing = [R('x1', 'https://x.cz/', 'W1'), R('x2', 'https://x.cz/#top', 'W2'), R('y', 'https://y.cz/', 'W2')];
+  assert.equal(missingFor(missing, 'https://x.cz/#a', 'W2').id, 'x2');
+  assert.equal(missingFor(missing, 'https://x.cz/', 'W3').id, 'x1');
+  assert.equal(missingFor(missing, 'https://z.cz/', 'W1'), undefined);
 });

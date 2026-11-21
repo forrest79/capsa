@@ -1,13 +1,14 @@
-// The extension's synchronization engine: mirrors the browser's tabs to the server and back,
-// pairs tabs again after a browser start, captures page snapshots (of every tab and every page in a group),
-// and performs the popup's actions.
+// The extension's synchronization engine: sends the browser's tabs to the server, follows changes and removals
+// made elsewhere, lists the server's tabs that are not open here (opened only on request), pairs tabs again after
+// a browser start, captures page snapshots (of tabs saved offline and every page in a group), and performs the
+// popup's actions. Closing a tab or a window in the browser never removes it from the server: only Delete does.
 //
 // Every browser event and every remote change is handled in one serialized queue, so the engine's own
 // actions (opening and closing tabs) are linked before their events are processed and never echo back.
 
 import { Sync, createClient } from '../shared/sync.js';
 import { groupItems, groups, isSyncableUrl, needsCapture, openTabs, pages, recentlyClosed, savedOffline, uuid } from '../shared/model.js';
-import { faviconOf, matchTabs, normalizeUrl, sameOrder, tabUpdate } from './mirror.js';
+import { faviconOf, matchTabs, missingFor, missingTabs, normalizeUrl, sameOrder, tabUpdate } from './mirror.js';
 
 const local = chrome.storage.local;
 const session = chrome.storage.session; // cleared when the browser (or the extension) restarts
@@ -20,7 +21,6 @@ export const DEFAULTS = {
 const MAX_CAPTURE_ATTEMPTS = 3;
 const CAPTURE_TIMEOUT = 60_000;
 const CAPTURE_SETTLE = 3000;
-const WINDOW_CLOSE_DELAY = 1500; // a quitting browser closes its windows one after another within this time
 
 export async function getConfig() {
   const { config } = await local.get('config');
@@ -45,7 +45,6 @@ export class Engine {
     this.captureWindowId = null;
     this.captureReady = Promise.resolve();
     this.updateTimers = new Map();
-    this.closingWindows = new Map(); // browser window id → synced ids of its closed tabs
   }
 
   // Runs fn after everything queued before it; errors are logged, never break the queue.
@@ -103,6 +102,7 @@ export class Engine {
   changed() {
     clearTimeout(this.changedTimer);
     this.changedTimer = setTimeout(() => {
+      this.updateBadge();
       this.onChanged(this);
       this.scheduleCapture();
     }, 200);
@@ -110,6 +110,21 @@ export class Engine {
 
   async saveLinks() {
     await session.set({ links: [...this.links], winLinks: [...this.winLinks] });
+    this.updateBadge();
+  }
+
+  // Open server tabs not open in this browser (in server order).
+  missing() {
+    if (!this.active()) return [];
+    return missingTabs(openTabs(this.sync.view()), new Set(this.links.values()), this.config.includePinned);
+  }
+
+  // The toolbar icon shows the number of tabs not open here.
+  updateBadge() {
+    const n = this.missing().length;
+    chrome.action.setBadgeText({ text: n ? String(n) : '' }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ color: '#0969da' }).catch(() => {});
+    chrome.action.setTitle({ title: n ? `Capsa · ${n} ${n === 1 ? 'tab' : 'tabs'} not open in this browser` : 'Capsa' }).catch(() => {});
   }
 
   tabIdOf(syncId) {
@@ -159,11 +174,13 @@ export class Engine {
     }
     const url = tab.url || tab.pendingUrl;
     if (!isSyncableUrl(url)) return;
-    const rec = syncId ? this.sync.view().tabs[syncId] : undefined;
+    let rec = syncId ? this.sync.view().tabs[syncId] : undefined;
     if (rec?.closed) return; // closed on another device: applyRemote closes it
     const win = await this.winOf(tab.windowId);
     if (!syncId) {
-      syncId = uuid();
+      // a page not open here (e.g. a closed tab reopened) takes its server tab back instead of a duplicate
+      rec = missingFor(this.missing(), url, win);
+      syncId = rec?.id || uuid();
       this.links.set(tabId, syncId);
       await this.saveLinks();
     }
@@ -190,40 +207,10 @@ export class Engine {
     return win;
   }
 
-  async onTabRemoved(tabId, { windowId, isWindowClosing }) {
-    const syncId = this.links.get(tabId);
-    if (!syncId) return;
-    this.links.delete(tabId);
+  // A closed browser tab (also a closed window, a quitting browser) stays on the server, it is only not open here.
+  async onTabRemoved(tabId) {
+    if (!this.links.delete(tabId)) return;
     await this.saveLinks();
-    if (!this.active()) return;
-    if (isWindowClosing) {
-      this.windowClosing(windowId, syncId);
-      return;
-    }
-    await this.sync.enqueue({ op: 'tab.close', id: syncId });
-  }
-
-  // The tabs of a closed window are closed on the server only when another window stays open a while later:
-  // a quitting browser closes its windows one by one (the service worker stops before the timer), and closing
-  // the last window must never close tabs on the server.
-  windowClosing(windowId, syncId) {
-    const ids = this.closingWindows.get(windowId);
-    if (ids) {
-      ids.push(syncId);
-      return;
-    }
-    this.closingWindows.set(windowId, [syncId]);
-    setTimeout(() => this.queue(() => this.closeWindowTabs(windowId)), WINDOW_CLOSE_DELAY);
-  }
-
-  async closeWindowTabs(windowId) {
-    const ids = this.closingWindows.get(windowId) || [];
-    this.closingWindows.delete(windowId);
-    if (!this.active()) return;
-    const others = (await chrome.windows.getAll({ windowTypes: ['normal'] }))
-      .filter((w) => w.id !== windowId && w.id !== this.captureWindowId && !w.incognito);
-    if (!others.length) return; // the last window closed (the browser quits): keep the session
-    for (const id of ids) await this.sync.enqueue({ op: 'tab.close', id });
   }
 
   // Prerendering or discarding replaced a browser tab: the new one keeps its link.
@@ -274,7 +261,6 @@ export class Engine {
       return;
     }
     const view = this.sync.view();
-    const toOpen = [];
     for (const { id } of changes.tabs || []) {
       const rec = view.tabs[id];
       if (!rec) continue;
@@ -285,19 +271,17 @@ export class Engine {
           await this.saveLinks();
           await chrome.tabs.remove(tabId).catch(() => {});
         }
-      } else if (tabId === undefined) {
-        if (!rec.pinned || this.config.includePinned) toOpen.push(rec);
-      } else if (rec.by !== this.config.deviceId && !this.sync.hasPending(id)) {
+      } else if (tabId !== undefined && rec.by !== this.config.deviceId && !this.sync.hasPending(id)) {
         const tab = await chrome.tabs.get(tabId).catch(() => null);
         if (tab && normalizeUrl(tab.url || tab.pendingUrl) !== normalizeUrl(rec.url)) await chrome.tabs.update(tabId, { url: rec.url });
       }
     }
-    await this.openRemote(toOpen);
   }
 
-  // Opens server tabs locally: in the window mapped to their window; tabs from the phone (and of forgotten
-  // windows) in the last focused window; tabs of another desktop window in a new window.
-  async openRemote(recs) {
+  // Opens server tabs here, in the window mapped to their window, else in the last focused window; with
+  // newWindows, the tabs of another known desktop window go to a new window (its windows come back), and they
+  // are unloaded when the lazy option is on.
+  async openRemote(recs, { newWindows = false } = {}) {
     if (!recs.length) return;
     const normal = (await chrome.windows.getAll({ windowTypes: ['normal'] })).filter((w) => !w.incognito && w.id !== this.captureWindowId);
     const byWin = new Map();
@@ -313,7 +297,7 @@ export class Engine {
 
     for (const rec of [...recs].sort((a, b) => a.pos - b.pos)) {
       let windowId = byWin.get(rec.win);
-      if (windowId === undefined && (!rec.win || !windows[rec.win]) && focused) windowId = focused.id;
+      if (windowId === undefined && focused && !(newWindows && rec.win && windows[rec.win])) windowId = focused.id;
       let tab;
       if (windowId === undefined) {
         const w = await chrome.windows.create({ url: rec.url, focused: false });
@@ -328,7 +312,7 @@ export class Engine {
       }
       this.links.set(tab.id, rec.id);
       await this.saveLinks();
-      if (this.config.lazy) this.discardWhenCommitted(tab.id);
+      if (newWindows && this.config.lazy) this.discardWhenCommitted(tab.id);
     }
   }
 
@@ -348,7 +332,7 @@ export class Engine {
   }
 
   // Pairs the browser's tabs with the server's (browser start, login, resume): matched tabs are linked,
-  // unmatched local tabs are added to the session, unmatched server tabs are opened (the server wins).
+  // unmatched local tabs are added to the session, unmatched server tabs stay listed as not open here.
   async reconcile() {
     if (!this.active()) return;
     await this.sync.flush();
@@ -360,7 +344,6 @@ export class Engine {
     this.winLinks = new Map([...m.windows].filter(([, win]) => view.windows[win]));
     await this.saveLinks();
     for (const t of local) await this.onTabChanged(t.id);
-    await this.openRemote(m.unmatchedRemote);
     await this.sendOrder();
   }
 
@@ -573,7 +556,7 @@ export class Engine {
     for (const { tab, id } of saved) ops.push({ op: 'item.put', id, group: groupId, url: tab.url, title: tab.title, favicon: faviconOf(tab) });
     await this.sync.enqueue(...ops);
     await this.captureSaved(saved);
-    if (close) await chrome.tabs.remove(tabs.map((t) => t.id));
+    if (close) for (const t of tabs) await this.deleteTab(this.links.get(t.id), t.id);
     return { saved: tabs.length };
   }
 
@@ -614,6 +597,34 @@ export class Engine {
     await this.captureSaved([{ tab: cur.tab, id: cur.rec.id }]);
   }
 
+  // Opens a tab not open here (id), or all of them.
+  async openMissing(id = null) {
+    if (!this.active()) return;
+    const missing = this.missing();
+    await this.openRemote(id ? missing.filter((r) => r.id === id) : missing, { newWindows: !id });
+  }
+
+  // Removes a tab from the session (it goes to Recently removed) and closes it in this browser.
+  async deleteTab(id, tabId = this.tabIdOf(id)) {
+    if (id) await this.sync.enqueue({ op: 'tab.close', id });
+    if (tabId === undefined) return;
+    if (this.links.delete(tabId)) await this.saveLinks();
+    await chrome.tabs.remove(tabId).catch(() => {});
+  }
+
+  async deleteCurrentTab() {
+    const cur = await this.currentTab();
+    if (!cur) throw new Error('This tab is not synchronized.');
+    await this.deleteTab(cur.rec.id, cur.tab.id);
+  }
+
+  // Restores a removed tab and opens it here.
+  async restoreTab(id) {
+    await this.sync.enqueue({ op: 'tab.restore', id });
+    const rec = this.sync.view().tabs[id];
+    if (rec && !rec.closed && this.tabIdOf(id) === undefined) await this.openRemote([rec]);
+  }
+
   async openGroup({ id, newWindow }) {
     const urls = groupItems(this.sync.view(), id).map((it) => it.url);
     if (!urls.length) return;
@@ -638,6 +649,7 @@ export class Engine {
       config: { ...this.config, token: undefined },
       status: this.sync ? this.sync.status() : null,
       tabs: view ? openTabs(view).length : 0,
+      missing: this.missing().map((t) => ({ id: t.id, title: t.title, url: t.url })),
       highlighted,
       groups: view ? groups(view).map((g) => {
         const items = groupItems(view, g.id);

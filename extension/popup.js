@@ -1,4 +1,5 @@
-// Popup: status, save the tab offline, save tabs to a group, groups (open, captured pages), recently closed, pause.
+// Popup: status, the current tab (save offline, delete), tabs not open in this browser (open, delete), save tabs to
+// a group, groups (open, captured pages), recently removed tabs, pause.
 
 const $ = (id) => document.getElementById(id);
 const send = async (msg) => {
@@ -56,6 +57,14 @@ async function render() {
     $('save-offline').textContent = cur.captured ? 'Capture again' : 'Save offline';
     $('save-offline').hidden = cur.saved && !cur.captured;
   }
+
+  const { missing } = summary;
+  $('missing-section').hidden = !missing.length;
+  $('missing-title').textContent = `Not open in this browser (${missing.length})`;
+  $('missing').replaceChildren(...missing.map((t) => h('li', {},
+    h('span', { class: 'name', title: t.url }, t.title || t.url),
+    h('button', { title: 'Open in this browser', 'aria-label': `Open ${t.title || t.url}`, onclick: () => send({ type: 'openMissing', id: t.id }).then(render) }, 'Open'),
+    h('button', { title: 'Remove from the session', 'aria-label': `Delete ${t.title || t.url}`, onclick: () => send({ type: 'deleteTab', id: t.id }).then(render) }, 'Delete'))));
 
   $('selected-label').textContent = `Selected (${summary.highlighted})`;
   const select = $('group');
@@ -120,6 +129,9 @@ $('save-offline').addEventListener('click', async () => {
   }
   render();
 });
+
+$('delete-current').addEventListener('click', () => send({ type: 'deleteCurrentTab' }).then(render));
+$('open-missing').addEventListener('click', () => send({ type: 'openMissing' }).then(render));
 
 $('pending-form').addEventListener('submit', async (e) => {
   e.preventDefault();

@@ -33,7 +33,16 @@
     <div class="row">
       <span id="offline-state" class="muted grow" role="status"></span>
       <button id="save-offline">Save offline</button>
+      <button id="delete-current" title="Remove the tab from the session and close it">Delete</button>
     </div>
+  </section>
+
+  <section id="missing-section" hidden>
+    <div class="row heading">
+      <h2 id="missing-title" class="grow"></h2>
+      <button id="open-missing" title="Open all tabs that are not open in this browser">Open all</button>
+    </div>
+    <ul id="missing" class="scroll"></ul>
   </section>
 
   <section>
@@ -64,7 +73,7 @@
   </section>
 
   <section id="closed-section">
-    <h2>Recently closed</h2>
+    <h2>Recently removed</h2>
     <ul id="closed"></ul>
   </section>
 

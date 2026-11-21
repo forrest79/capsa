@@ -7,7 +7,7 @@ Single user, self-hosted, same stack and conventions as GoNotes.
 ## 1. Constraints that shape the design
 
 - **Chrome on Android has no extensions** and no web page or app can read or control its tabs. The phone side is therefore an **installable PWA that holds the synced tab list**: tapping a tab opens it in Chrome; pages get into the list via Android *Share → Capsa*. The PWA cannot see what you do inside Chrome afterwards.
-- **Desktop Chrome** runs a **Manifest V3 extension** that mirrors the browser's tabs to the server and applies changes coming from the server (opens and closes tabs).
+- **Desktop Chrome** runs a **Manifest V3 extension** that sends the browser's tabs to the server and follows changes coming from the server (navigates and closes tabs deleted elsewhere); tabs added elsewhere are listed in its popup and opened on request.
 - The **server** is the single source of truth.
 
 ## 2. Components
@@ -22,8 +22,8 @@ Deployment exactly like GoNotes: systemd service, nginx with HTTPS in front (req
 
 ## 3. Concepts
 
-- **Tabs**: the one shared list of open tabs ("the session"). Every tab belongs to a **window** (a desktop browser window), or to no window when it was added on the phone and no desktop has opened it yet.
-- **Recently closed**: closed tabs are kept 30 days and can be restored from any device. This is the safety net for full mirroring.
+- **Tabs**: the one shared list of open tabs ("the session"). Every tab belongs to a **window** (a desktop browser window), or to no window when it was added on the phone and no desktop has opened it yet. Closing a tab or a window in a browser never removes it from the session; only *Delete* (the app's ✕ / *Close*, the popup's *Delete*, *close after saving* to a group) does.
+- **Recently removed**: deleted tabs (`closed` set) are kept 30 days and can be restored from any device.
 - **Groups**: named, ordered, saved lists of pages (**items**), independent of the open tabs. Saving tabs to a group can optionally close them. The built-in group **RSS** (id `rss`) holds the pages saved from feed entries; it cannot be renamed or deleted.
 - **Snapshots** (offline copies): every page in a group gets a **snapshot**, a self-contained HTML copy of the page; there is nothing to switch on. A tab gets one only when asked for (*Save offline*), because tabs include whatever you browse (mail, banking); the request belongs to that page, so a tab navigating elsewhere stops being saved. The server fetches a first copy itself right away; the desktop extension captures the rendered page (logged-in content too) and that copy replaces the server's. The PWA downloads all snapshots of pages and open tabs to the phone.
 - **Feeds** (RSS/Atom): sources added in the PWA. *Refresh* fetches them on the server; new links become **entries**, which you save to the RSS group one by one, or dismiss.
@@ -98,7 +98,7 @@ Fields that are not present in a `put` stay unchanged. Within a batch, operation
 Server URL, username, password and device name (default `Chrome on <OS>`) → login → token in `chrome.storage.local`. The extension asks for host permission for the server URL. Settings:
 
 - *Include pinned tabs* (default: off; pinned tabs are usually permanent apps like mail)
-- *Open tabs from other devices unloaded* (default: on; they're discarded right after creation, like Chrome's lazy session restore)
+- *Open all tabs not open here unloaded* (default: on; *Open all* discards them right after creation, like Chrome's lazy session restore)
 - *Pause sync* (also in the popup)
 
 ### What is synced
@@ -111,7 +111,8 @@ All event handling runs through one serialized queue, so the extension's own act
 
 - Tab created, or navigated to a new URL, title or favicon → `tab.put` (debounced 500 ms per tab).
 - Tab moved, attached or detached → `tabs.order` (and `tab.put` with the new `win`), debounced 1 s.
-- Tab closed → `tab.close`. **Exception:** when the last normal window closes (the browser is quitting), nothing is closed. The tabs stay in the session and come back on the next start.
+- Tab closed (also a closed window, a quitting browser) → nothing is sent: the tab stays in the session and is only **not open here** any more.
+- A new local tab showing the URL (ignoring `#fragment`) of a tab not open here (e.g. a closed tab reopened) is linked to that server tab instead of adding a duplicate (one of the same window first).
 - Tab pinned with *Include pinned tabs* off → it leaves the session (`tab.close`).
 - Operations go to an outbox in `chrome.storage.local` and are sent immediately, or retried when the server is reachable again (offline work is kept).
 
@@ -119,10 +120,11 @@ All event handling runs through one serialized queue, so the extension's own act
 
 On every `{"rev"}` notification (and every 5 minutes via `chrome.alarms` as a fallback), pull the changes and apply them:
 
-- open tab closed elsewhere → close the local tab
-- tabs opened from the server are discarded (unloaded) as soon as their URL is committed — discarding earlier would lose the URL
-- new or restored tab not open locally → open it in the window mapped to its `win`; if there's none, the last focused window for phone tabs (`win` empty) or a new window for an unknown desktop window
+- open tab deleted elsewhere → close the local tab
+- new or restored tab not open locally → **not opened**: the open server tabs without a local tab are the **tabs not open here**; their number is shown on the toolbar icon (badge) and the popup lists them
 - URL changed by another device, with no pending local operation for that tab → navigate the local tab
+
+Tabs not open here are opened from the popup: *Open* opens one in the background (loaded) in the window mapped to its `win`, else in the last focused window; *Open all* opens all of them, the tabs of another known desktop window in a new window (so its windows come back), unloaded when the option is on — discarded as soon as their URL is committed (discarding earlier would lose the URL).
 
 ### Browser start and first install (reconciliation)
 
@@ -132,17 +134,18 @@ Tab ids change across browser restarts, so the extension pairs local tabs with s
 2. Pull the full state.
 3. Match local tabs to open server tabs by URL (ignoring `#fragment`), first within the same window, then globally. Matched tabs are linked.
 4. Unmatched local tabs → `tab.put` (new in the session).
-5. Unmatched open server tabs → opened locally (**the server wins at startup**). This is how tabs from the phone appear on the desktop, and it also works when Chrome isn't set to *Continue where you left off*.
+5. Unmatched open server tabs → listed as not open here (*Open all* brings them back, also when Chrome isn't set to *Continue where you left off*).
 
-A second desktop computer merges the same way and then mirrors the same session. Resuming after *Pause sync* reconciles the same way.
+A second desktop computer merges the same way and shares the same session: the tabs of the other computer are listed as not open here. Resuming after *Pause sync* reconciles the same way.
 
 ### Popup
 
 - Status: connected / offline / paused, number of synced tabs, pending operations
-- **This tab**: whether the active tab is saved offline; *Save offline* (or *Capture again*) captures it right away from the loaded tab
-- **Save to group**: current tab / selected (highlighted) tabs / all tabs in the window → existing or new group; *close after saving* checkbox. The saved pages are captured immediately while their tabs are loaded.
+- **This tab**: whether the active tab is saved offline; *Save offline* (or *Capture again*) captures it right away from the loaded tab; *Delete* removes it from the session and closes it
+- **Not open in this browser (n)**: the tabs not open here, each with *Open* and *Delete*; *Open all*
+- **Save to group**: current tab / selected (highlighted) tabs / all tabs in the window → existing or new group; *close after saving* checkbox (closes and deletes the tabs). The saved pages are captured immediately while their tabs are loaded.
 - Groups: open all items as tabs (in this window / a new window), number of captured pages
-- Recently closed: restore
+- Recently removed: *Restore* (it is opened here too)
 - Link to the web app
 
 Context menu on pages and links: *Save to group ▸ (groups…, New group…)*; *New group…* opens the popup to ask for the name.
@@ -191,7 +194,7 @@ Installable (manifest, service worker, HTTPS), light/dark theme following the sy
 
 Two sections, switched in the top bar: **Bookmarks** (bottom navigation: Tabs, Groups, History when the archive is configured, Settings) and **RSS** (bottom navigation: New, Feeds, Settings).
 
-- **Tabs**: sections per desktop window ("Window 1 · 23 tabs", or its name) plus *From phone*. Each row shows the favicon, title and domain. Tapping opens the URL in Chrome; 📄 opens the snapshot of a tab saved offline (*saving offline…* until it exists). The × button or a swipe closes the tab, with an *Undo* snackbar; ⋮ offers open, read the snapshot, save to group, copy link, *Save offline* (or *Capture again*). A filter field searches title and URL. **Select mode** (the *Select* button) lets you close the tabs or save them to a group. **+** adds a URL. *Recently closed* sits at the bottom (restore).
+- **Tabs**: sections per desktop window ("Window 1 · 23 tabs", or its name) plus *From phone*. Each row shows the favicon, title and domain. Tapping opens the URL in Chrome; 📄 opens the snapshot of a tab saved offline (*saving offline…* until it exists). The × button or a swipe closes the tab, with an *Undo* snackbar; ⋮ offers open, read the snapshot, save to group, copy link, *Save offline* (or *Capture again*). A filter field searches title and URL. **Select mode** (the *Select* button) lets you close the tabs or save them to a group. **+** adds a URL. *Recently removed* sits at the bottom (restore).
 - **Groups**: list with item count and offline state (✓ all downloaded / n of m / capturing). The group view shows the offline state (*Offline: n of m on this device · k waiting for capture · j as the server's copy*) and its items: tapping opens online, 📄 opens the snapshot. Item actions: move to tabs (it appears on the desktop), remove, capture again. Group actions: rename, delete (neither for the RSS group), *Open all as tabs* (sends all items to the session).
 - **Reader**: the snapshot in a sandboxed iframe (`sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"`) with a top bar (back, title, open original). `allow-same-origin` is needed only so the service worker can answer the request offline (Chrome bypasses service workers for opaque-origin frames); scripts never run (no `allow-scripts`) and the response's CSP `sandbox` makes the document's origin opaque.
 - **History**: search field and kind filter (tabs, pages in groups, groups, feeds, entries); each result shows its title, URL, kind, state (open / closed / deleted, or the group) and the time of its last change. Tapping opens the URL; ⋮ offers *Send to tabs*, *Save to group*, copy link. Online only; more results load at the bottom.
@@ -238,7 +241,7 @@ Two sections, switched in the top bar: **Bookmarks** (bottom navigation: Tabs, G
 
 - Go: unit tests (state and operations, changes and reset, MHTML conversion, page fetching and inlining against `httptest` servers, the address filter, feed parsing, journal, auth) and HTTP integration tests. PostgreSQL tests run when `CAPSA_TEST_POSTGRES` holds a connection string, otherwise they are skipped.
 - JS: `node --test` for the pure modules (reconciliation and matching, outbox, URL extraction from shared text, op application, feed and entry helpers, OPML parsing).
-- Playwright e2e: the PWA (login, tabs, groups, offline reader of tabs and pages, share target, offline edits). The extension is loaded into Chromium together with the PWA: a tab opened in the browser appears in the PWA; closing it in the PWA closes it in the browser; a tab is saved offline from the popup only, navigating drops it; save to a group → snapshot → readable offline; a server snapshot is replaced by the extension's. RSS: add a feed (served by the test server), refresh, save an entry to the RSS group, dismiss with undo, OPML import. History: search and send to tabs (with `CAPSA_TEST_POSTGRES`).
+- Playwright e2e: the PWA (login, tabs, groups, offline reader of tabs and pages, share target, offline edits). The extension is loaded into Chromium together with the PWA: a tab opened in the browser appears in the PWA; closing it in the browser keeps it (listed as not open here, reopening links it back); a tab added elsewhere is only listed (badge, popup) until opened; deleting it in the PWA closes it in the browser; the popup opens, deletes and restores tabs; a tab is saved offline from the popup only, navigating drops it; save to a group → snapshot → readable offline; a server snapshot is replaced by the extension's. RSS: add a feed (served by the test server), refresh, save an entry to the RSS group, dismiss with undo, OPML import. History: search and send to tabs (with `CAPSA_TEST_POSTGRES`).
 
 ## 12. Out of scope (v1)
 

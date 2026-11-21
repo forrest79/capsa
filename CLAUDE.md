@@ -31,11 +31,11 @@ and a Chrome MV3 extension (desktop tab mirroring, snapshots). Specification: `S
 - `internal/auth` — bcrypt password, login rate limit, device tokens (only SHA-256 hashes stored)
 - `web/static/js/shared/` — `model.js` (state, the same operation rules as `ops.go`, applied optimistically) and `sync.js` (outbox, pull, WebSocket); **copied** to `extension/shared/`
 - `web/static/js/` — plain JS web app, no framework, no bundler; two areas switched in the top bar (Bookmarks: tabs, groups; RSS: `rss.js` new entries, `feeds.js`; OPML import in Settings, parsed by `opml.js`): views in `views/`, offline snapshots in `offline.js` (Cache Storage), service worker `sw.js` (every static file must be listed, checked by a Go test)
-- `extension/lib/engine.js` — mirroring: all events and remote changes run in one serialized queue; browser tab id → synced id links in `chrome.storage.session`; reconciliation (`mirror.js` `matchTabs`) after a browser start, login and resume; capture queue over `pages()` (tabs from their own loaded browser tab, else the minimized capture window, never synchronized; `needsCapture` also replaces server snapshots)
+- `extension/lib/engine.js` — mirroring: all events and remote changes run in one serialized queue; browser tab id → synced id links in `chrome.storage.session`; reconciliation (`mirror.js` `matchTabs`) after a browser start, login and resume; tabs not open here (`missingTabs`) are only listed (badge, popup) and opened on request; closing a browser tab only unlinks it; capture queue over `pages()` (tabs from their own loaded browser tab, else the minimized capture window, never synchronized; `needsCapture` also replaces server snapshots)
 
 ## Rules
 
 - Operation semantics must stay the same in `internal/store/ops.go` and `web/static/js/shared/model.js`.
-- Closing the last browser window (quitting) must never close tabs on the server.
+- Closing tabs or windows in the browser (or quitting) must never remove tabs from the server; only an explicit Delete does.
 - Clean, simple code; stdlib first. Dependencies: Go `golang.org/x/crypto`, `golang.org/x/net` (+ `golang.org/x/text` for its charset conversion), `github.com/lib/pq` (history archive only); JS: none at runtime (Playwright for tests).
 - Every function covered by unit/integration tests, every user scenario by Playwright.

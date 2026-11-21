@@ -1,5 +1,5 @@
 // The synchronized open tabs: sections per desktop window, filter, close (swipe or ×, with undo),
-// save offline on request (⋮, then 📄 reads the copy), select mode (close / save to group), add a URL, recently closed.
+// save offline on request (⋮, then 📄 reads the copy), select mode (close / save to group), add a URL, recently removed.
 
 import { choose, favicon, h, openUrl, prompt, swipeRow, toast } from '../dom.js';
 import { domain, isSyncableUrl, recentlyClosed, savedOffline, tabSections, uuid } from '../shared/model.js';
@@ -38,7 +38,7 @@ export const tabsView = {
         h('ul', { class: 'list', 'aria-label': s.name }, s.tabs.map((t) => tabRow(ctx, t)))))
         : h('p', { class: 'empty' }, q ? 'No matching tabs.' : 'No open tabs. Share a page to this app or open tabs on the desktop.'),
       closed.length ? h('details', { class: 'closed', open: Boolean(q) },
-        h('summary', {}, `Recently closed (${closed.length})`),
+        h('summary', {}, `Recently removed (${closed.length})`),
         h('ul', { class: 'list' }, closed.map((t) => closedRow(ctx, t)))) : null,
     ].flat().filter(Boolean));
 

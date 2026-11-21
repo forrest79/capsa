@@ -39,7 +39,7 @@ test('swipe a tab either way to close it', async ({ page }) => {
   await expect.poll(async () => (await desk.state()).tabs.filter((t) => (t.id === a || t.id === b) && t.closed).length).toBe(2);
 });
 
-test('close a tab, undo, recently closed, restore', async ({ page }) => {
+test('close a tab, undo, recently removed, restore', async ({ page }) => {
   const desk = await device();
   const a = unique('a');
   await desk.ops({ op: 'tab.put', id: a, url: `https://${a}.example/`, title: `Close ${a}` });
@@ -53,7 +53,7 @@ test('close a tab, undo, recently closed, restore', async ({ page }) => {
   await expect.poll(async () => (await desk.tab(a)).closed).toBe(0);
 
   await desk.ops({ op: 'tab.close', id: a });
-  await page.getByText(/Recently closed/).click();
+  await page.getByText(/Recently removed/).click();
   const row = main(page).locator('details li', { hasText: `Close ${a}` });
   await row.getByRole('button', { name: 'Restore' }).click();
   await expect.poll(async () => (await desk.tab(a)).closed).toBe(0);
