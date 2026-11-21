@@ -285,6 +285,9 @@ func TestSnapshots(t *testing.T) {
 	if s.items["i"].Snapshot != nil {
 		t.Error("snapshot kept for another URL")
 	}
+	if _, err := os.Stat(s.snapshotPath("i")); !os.IsNotExist(err) {
+		t.Errorf("snapshot file of another URL: %v", err)
+	}
 }
 
 func TestTabSnapshots(t *testing.T) {
@@ -319,6 +322,9 @@ func TestTabSnapshots(t *testing.T) {
 	apply(t, s, Op{Op: "tab.put", ID: "t", URL: ptr("https://b.cz/")})
 	if s.tabs["t"].Snapshot != nil || s.tabs["t"].WantSnapshot != 0 {
 		t.Error("snapshot kept for another URL")
+	}
+	if _, err := os.Stat(s.snapshotPath("t")); !os.IsNotExist(err) {
+		t.Errorf("snapshot file of another URL: %v", err)
 	}
 	if len(s.WantedSnapshots()) != 0 {
 		t.Error("the new page is wanted without a request")

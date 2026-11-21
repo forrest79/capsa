@@ -2,6 +2,7 @@ package store
 
 import (
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -65,6 +66,9 @@ func (s *Store) Apply(device string, ops []Op) (rev int64, skipped int, err erro
 	if err := s.saveLocked(); err != nil {
 		return 0, 0, err
 	}
+	for _, id := range a.dropped {
+		os.Remove(s.snapshotPath(id)) // only once the state no longer refers to it
+	}
 	if a.changed {
 		s.notify(s.rev)
 	}
@@ -77,6 +81,7 @@ type applier struct {
 	now     int64
 	by      string
 	changed bool
+	dropped []string // ids whose snapshot file is no longer used
 }
 
 func (a *applier) apply(op Op) bool {
@@ -214,6 +219,9 @@ func (a *applier) putTab(op Op) bool {
 			return false
 		}
 		if t.URL != "" && t.URL != *op.URL {
+			if t.Snapshot != nil {
+				a.dropped = append(a.dropped, t.ID)
+			}
 			t.Snapshot, t.WantSnapshot = nil, 0 // saving offline was asked for another page
 		}
 		t.URL = *op.URL
@@ -296,6 +304,9 @@ func (a *applier) putItem(op Op) bool {
 			return false
 		}
 		if it.URL != "" && it.URL != *op.URL {
+			if it.Snapshot != nil {
+				a.dropped = append(a.dropped, it.ID)
+			}
 			it.Snapshot = nil // the snapshot was of another page
 		}
 		it.URL = *op.URL
