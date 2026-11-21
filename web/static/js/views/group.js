@@ -20,7 +20,7 @@ export const groupView = {
     }
     const items = groupItems(state, id);
     const st = ctx.offline.status(items);
-    this.el.replaceChildren(
+    this.el.replaceChildren(...[
       h('div', { class: 'toolbar' },
         h('a', { href: '#/groups', class: 'button', 'aria-label': 'All groups' }, '←'),
         h('h2', {}, g.name),
@@ -29,7 +29,8 @@ export const groupView = {
       items.length
         ? h('ul', { class: 'list', 'aria-label': g.name }, items.map((it) => itemRow(ctx, g, it)))
         : h('p', { class: 'empty' }, 'No pages in this group.'),
-      items.length > 0 && h('p', { class: 'muted' }, itemCount(items.length)));
+      items.length > 0 && h('p', { class: 'muted' }, itemCount(items.length)),
+    ].filter(Boolean));
   },
 };
 
