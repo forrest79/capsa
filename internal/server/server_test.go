@@ -205,6 +205,28 @@ func TestClientIP(t *testing.T) {
 	}
 }
 
+func TestSameOrigin(t *testing.T) {
+	for _, c := range []struct {
+		origin string
+		want   bool
+	}{
+		{"", true},
+		{"https://capsa.example.com", true},
+		{"https://Capsa.Example.COM", true},
+		{"https://evil.example", false},
+		{"capsa.example.com", false},
+	} {
+		r := httptest.NewRequest("GET", "/api/ws", nil)
+		r.Host = "capsa.example.com"
+		if c.origin != "" {
+			r.Header.Set("Origin", c.origin)
+		}
+		if got := sameOrigin(r); got != c.want {
+			t.Errorf("%q → %v", c.origin, got)
+		}
+	}
+}
+
 func TestOpsAndChanges(t *testing.T) {
 	e := setup(t)
 	token := e.login("extension")

@@ -438,5 +438,5 @@ func sameOrigin(r *http.Request) bool {
 		return true // not a browser
 	}
 	i := strings.Index(origin, "://")
-	return i >= 0 && origin[i+3:] == r.Host
+	return i >= 0 && strings.EqualFold(origin[i+3:], r.Host) // host names are case-insensitive
 }
