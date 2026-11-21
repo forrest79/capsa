@@ -75,14 +75,14 @@ func Convert(r io.Reader, limit int64) ([]byte, error) {
 	replace := replacer(refs)
 	for _, p := range parts {
 		if isHTML(p) && p != main {
-			frame, err := sanitize(replace.Replace(string(p.body)), false)
+			frame, err := sanitize(string(p.body), false, replace)
 			if err != nil {
 				return nil, err
 			}
 			add(p, frame)
 		}
 	}
-	out, err := sanitize(replacer(refs).Replace(string(main.body)), true)
+	out, err := sanitize(string(main.body), true, replacer(refs))
 	if err != nil {
 		return nil, err
 	}
@@ -160,23 +160,17 @@ func dataURI(contentType string, body []byte) string {
 	return "data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(body)
 }
 
-// replacer replaces every reference (also its HTML-escaped form in attributes) with its data URI.
-// Longer references go first, so a URL never matches as a prefix of a longer one.
+// replacer replaces every reference with its data URI. Longer references go first, so a URL never matches
+// as a prefix of a longer one.
 func replacer(refs map[string]string) *strings.Replacer {
 	keys := make([]string, 0, len(refs))
 	for k := range refs {
 		keys = append(keys, k)
 	}
 	slices.SortFunc(keys, func(a, b string) int { return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b)) })
-	var pairs []string
-	seen := map[string]bool{}
+	pairs := make([]string, 0, 2*len(keys))
 	for _, k := range keys {
-		for _, form := range []string{k, html.EscapeString(k), strings.ReplaceAll(k, "&", "&amp;")} {
-			if !seen[form] {
-				seen[form] = true
-				pairs = append(pairs, form, refs[k])
-			}
-		}
+		pairs = append(pairs, k, refs[k])
 	}
 	return strings.NewReplacer(pairs...)
 }
@@ -184,15 +178,20 @@ func replacer(refs map[string]string) *strings.Replacer {
 // Sanitize cleans a whole HTML document like the main part of a capture: no scripts, event handlers,
 // refreshes or <base>, uncaptured stylesheet links dropped, and <base target="_blank"> added.
 func Sanitize(doc string) ([]byte, error) {
-	return sanitize(doc, true)
+	return sanitize(doc, true, nil)
 }
 
-// sanitize removes scripts, event handlers, refreshes and <base>; resources that were not captured are dropped
-// from srcset. The main document gets <base target="_blank">, so links open outside the reader.
-func sanitize(doc string, isMain bool) ([]byte, error) {
-	root, err := html.Parse(strings.NewReader(doc))
+// sanitize inlines the captured resources (replace, may be nil), then removes scripts, event handlers,
+// refreshes and <base>; resources that were not captured are dropped from srcset. The main document gets
+// <base target="_blank">, so links open outside the reader.
+func sanitize(doc string, isMain bool, replace *strings.Replacer) ([]byte, error) {
+	// A snapshot is shown without scripts: <noscript> content is parsed as elements, as the reader shows it.
+	root, err := html.ParseWithOptions(strings.NewReader(doc), html.ParseOptionEnableScripting(false))
 	if err != nil {
 		return nil, fmt.Errorf("mhtml: %w", err)
+	}
+	if replace != nil {
+		inline(root, replace)
 	}
 	clean(root)
 	if isMain {
@@ -207,6 +206,27 @@ func sanitize(doc string, isMain bool) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// inline replaces resource references in attributes (src, srcset, href of <link>, style, …) and in <style>.
+// Links (<a>, <area>) and the text keep their URLs, also when they point to a captured resource.
+func inline(n *html.Node, replace *strings.Replacer) {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		switch c.Type {
+		case html.ElementNode:
+			link := c.DataAtom == atom.A || c.DataAtom == atom.Area
+			for i, a := range c.Attr {
+				if !link || !strings.EqualFold(a.Key, "href") {
+					c.Attr[i].Val = replace.Replace(a.Val)
+				}
+			}
+		case html.TextNode:
+			if n.Type == html.ElementNode && n.DataAtom == atom.Style {
+				c.Data = replace.Replace(c.Data)
+			}
+		}
+		inline(c, replace)
+	}
 }
 
 func clean(n *html.Node) {

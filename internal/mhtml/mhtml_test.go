@@ -30,6 +30,8 @@ const capture = "From: <Saved by Blink>\r\n" +
 	"<img src=3D\"https://example.com/missing.png\" srcset=3D\"https://example.com/b.png 2x\" loading=3D\"lazy\">" +
 	"<picture><source srcset=3D\"https://example.com/b.png 1x\"><img src=3D\"https://example.com/none.png\"></picture>" +
 	"<a href=3D\"javascript:evil()\">x</a><a href=3D\"https://example.com/next\">next</a>" +
+	"<a href=3D\"https://example.com/b.png\"><img src=3D\"https://example.com/b.png\"></a><p>see https://example.com/b.png</p>" +
+	"<noscript><img src=3D\"https://example.com/b.png\" alt=3D\"ns\"></noscript>" +
 	"<iframe src=3D\"cid:frame-2@mhtml.blink\"></iframe></body></html>\r\n" +
 	"------MultipartBoundary--abc----\r\n" +
 	"Content-Type: text/css\r\n" +
@@ -76,6 +78,9 @@ func TestConvert(t *testing.T) {
 		`<picture><img src="` + b + `"/></picture>`,
 		`<link rel="stylesheet" href="data:text/css;charset=utf-8;base64,` + base64.StdEncoding.EncodeToString([]byte(css)) + `"/>`,
 		`<a href="https://example.com/next">next</a>`,
+		`<a href="https://example.com/b.png"><img src="` + b + `"/></a>`, // a link keeps its URL
+		`<p>see https://example.com/b.png</p>`,                           // and so does the text
+		`<noscript><img src="` + b + `" alt="ns"/></noscript>`,
 		`<iframe src="data:text/html;charset=utf-8;base64,`,
 	} {
 		if !strings.Contains(doc, want) {
