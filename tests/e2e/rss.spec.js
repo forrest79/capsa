@@ -137,6 +137,8 @@ test('entries show preview images; swipe left saves to the RSS group, swipe righ
   await expect(row(0).locator('img.preview')).toHaveAttribute('src', web.image);
   await expect.poll(() => row(0).locator('img.preview').evaluate((img) => img.naturalWidth)).toBe(1);
   await expect(row(1).locator('img.preview')).toHaveCount(0);
+  // every entry is as tall, with or without an image, a short or a long title
+  expect(new Set(await rows.evaluateAll((all) => all.map((r) => r.clientHeight))).size).toBe(1);
 
   // a short swipe does nothing
   await swipe(row(1), 0.2);

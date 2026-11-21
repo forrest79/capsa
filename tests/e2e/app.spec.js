@@ -60,7 +60,7 @@ test('settings: theme follows the system or is chosen per device', async ({ page
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const theme = (name) => main(page).getByRole('group', { name: 'Theme' }).getByRole('button', { name });
   await expect(theme('System')).toHaveAttribute('aria-pressed', 'true');
-  expect(await bg()).toBe('rgb(21, 24, 29)');
+  expect(await bg()).toBe('rgb(13, 17, 23)');
 
   await theme('Light').click();
   await expect(theme('Light')).toHaveAttribute('aria-pressed', 'true');
@@ -72,7 +72,7 @@ test('settings: theme follows the system or is chosen per device', async ({ page
 
   await page.emulateMedia({ colorScheme: 'light' });
   await theme('Dark').click();
-  expect(await bg()).toBe('rgb(21, 24, 29)');
+  expect(await bg()).toBe('rgb(13, 17, 23)');
   await theme('System').click();
   expect(await bg()).toBe('rgb(255, 255, 255)');
 });
