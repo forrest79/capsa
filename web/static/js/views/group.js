@@ -29,7 +29,7 @@ export const groupView = {
       items.length
         ? h('ul', { class: 'list', 'aria-label': g.name }, items.map((it) => itemRow(ctx, g, it)))
         : h('p', { class: 'empty' }, 'No pages in this group.'),
-      h('p', { class: 'muted' }, itemCount(items.length)));
+      items.length > 0 && h('p', { class: 'muted' }, itemCount(items.length)));
   },
 };
 

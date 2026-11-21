@@ -29,6 +29,7 @@ test('create, rename, open as tabs, remove an item, delete a group', async ({ pa
   await page.getByRole('button', { name: `Actions for Item ${i1}` }).click();
   await page.getByRole('button', { name: 'Remove from group' }).click();
   await expect(main(page).getByText('No pages in this group.')).toBeVisible();
+  await expect(main(page).getByText('0 pages')).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(main(page).getByRole('link', { name: `Item ${i1}` })).toBeVisible();
 
