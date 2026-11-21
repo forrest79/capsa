@@ -75,7 +75,7 @@ export function toast(message, { kind = 'info', detail = '', action = null, ms =
 
 // The favicon of a page, or its first letter when there is none or it does not load.
 export function favicon(rec) {
-  const letter = () => h('span', { class: 'favicon', 'aria-hidden': 'true' }, (domain(rec.url)[0] || '?').toUpperCase());
+  const letter = () => h('span', { class: 'favicon', 'aria-hidden': 'true' }, (domain(rec.url || '')[0] || '?').toUpperCase());
   if (!rec.favicon) return letter();
   const img = h('img', { class: 'favicon', src: rec.favicon, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' });
   img.addEventListener('error', () => img.replaceWith(letter()), { once: true });
