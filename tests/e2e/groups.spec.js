@@ -70,8 +70,12 @@ test('pages in groups: snapshots are downloaded and readable offline', async ({ 
   await page.getByRole('link', { name: `Read Article ${item} offline` }).click();
   const frame = page.frameLocator('.reader iframe');
   await expect(frame.getByRole('heading', { name: `Saved text ${item}` })).toBeVisible();
+  // the app behind the reader is inert, the focus is in the reader
+  await expect(page.locator('#main')).toHaveJSProperty('inert', true);
+  await expect(page.getByRole('button', { name: 'Back' })).toBeFocused();
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(main(page).getByRole('heading', { name: `Offline ${gid}` })).toBeVisible();
+  await expect(page.locator('#main')).toHaveJSProperty('inert', false);
 
   // a removed page is removed from the device
   await context.setOffline(false);

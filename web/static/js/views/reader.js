@@ -22,9 +22,15 @@ export const readerView = {
       // (no allow-scripts) and the response's CSP sandbox makes the document's origin opaque anyway.
       h('iframe', { src: snapshotUrl(id), title: it.title || it.url, sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', referrerPolicy: 'no-referrer' }));
     document.body.append(this.el);
+    // The reader covers the app: what is behind it gets no focus and is hidden from assistive technologies.
+    this.behind = [...document.querySelectorAll('body > header, body > main, body > nav')].filter((el) => !el.inert);
+    for (const el of this.behind) el.inert = true;
+    this.el.querySelector('button').focus();
   },
   update() {},
   unmount() {
+    for (const el of this.behind || []) el.inert = false;
+    this.behind = null;
     this.el?.remove();
     this.el = null;
   },
