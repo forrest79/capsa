@@ -114,11 +114,13 @@ async function tabMenu(ctx, t) {
 }
 
 export async function closeTabs(ctx, ids) {
+  const first = ctx.view().tabs[ids[0]];
   await ctx.enqueue(...ids.map((id) => ({ op: 'tab.close', id })));
   selected.clear();
   selecting = false;
   ctx.render();
   toast(ids.length === 1 ? 'Tab closed' : `${ids.length} tabs closed`, {
+    detail: ids.length === 1 && first ? first.title || first.url : '',
     action: { label: 'Undo', run: () => ctx.enqueue(...ids.map((id) => ({ op: 'tab.restore', id }))) },
   });
 }

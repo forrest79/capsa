@@ -48,7 +48,7 @@ test('close a tab, undo, recently removed, restore', async ({ page }) => {
   await expect(main(page).getByRole('list', { name: 'From phone' }).getByText(`Close ${a}`)).toHaveCount(0);
   await expect.poll(async () => (await desk.tab(a)).closed).toBeGreaterThan(0);
 
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.locator('.toast', { hasText: `Tab closed • Close ${a}` }).getByRole('button', { name: 'Undo' }).click();
   await expect(main(page).getByRole('list', { name: 'From phone' }).getByText(`Close ${a}`)).toBeVisible();
   await expect.poll(async () => (await desk.tab(a)).closed).toBe(0);
 
