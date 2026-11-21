@@ -40,6 +40,15 @@ func TestRateLimit(t *testing.T) {
 	if err := a.Check("ip", "jakub", "secret"); err != nil {
 		t.Errorf("after a minute: %v", err)
 	}
+	if len(a.failures) != 0 {
+		t.Errorf("expired failures kept: %v", a.failures)
+	}
+	a.Check("ip", "jakub", "wrong")
+	now = now.Add(61 * time.Second)
+	a.Check("ip2", "jakub", "wrong")
+	if len(a.failures) != 1 || len(a.failures["ip2"]) != 1 {
+		t.Errorf("failures of other IPs not swept: %v", a.failures)
+	}
 }
 
 func TestToken(t *testing.T) {

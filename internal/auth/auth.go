@@ -46,14 +46,7 @@ func HashPassword(password string) (string, error) {
 func (a *Auth) Check(ip, username, password string) error {
 	a.mu.Lock()
 	now := a.now()
-	recent := a.failures[ip][:0]
-	for _, t := range a.failures[ip] {
-		if now.Sub(t) < time.Minute {
-			recent = append(recent, t)
-		}
-	}
-	a.failures[ip] = recent
-	limited := len(recent) >= MaxFailures
+	limited := len(a.recentLocked(ip, now)) >= MaxFailures
 	a.mu.Unlock()
 	if limited {
 		return ErrRateLimited
@@ -65,9 +58,28 @@ func (a *Auth) Check(ip, username, password string) error {
 		return nil
 	}
 	a.mu.Lock()
+	for other := range a.failures {
+		a.recentLocked(other, now) // forget the IPs without a failure in the last minute
+	}
 	a.failures[ip] = append(a.failures[ip], now)
 	a.mu.Unlock()
 	return ErrInvalid
+}
+
+// recentLocked keeps only the failures of the last minute of an IP and returns them.
+func (a *Auth) recentLocked(ip string, now time.Time) []time.Time {
+	recent := a.failures[ip][:0]
+	for _, t := range a.failures[ip] {
+		if now.Sub(t) < time.Minute {
+			recent = append(recent, t)
+		}
+	}
+	if len(recent) == 0 {
+		delete(a.failures, ip)
+		return nil
+	}
+	a.failures[ip] = recent
+	return recent
 }
 
 // NewToken returns a random device token and its hash (only the hash is stored).
