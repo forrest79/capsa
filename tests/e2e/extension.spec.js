@@ -155,10 +155,71 @@ test('closing the last window keeps the tabs in the session', async ({ context, 
   const closed = await sw.evaluate(async ({ url, id }) => {
     const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
     await engine.onTabRemoved(tab.id, { windowId: tab.windowId, isWindowClosing: true });
+    await new Promise((resolve) => setTimeout(resolve, 2500)); // the tabs of a closed window wait a while
+    await engine.chain;
     return engine.sync.pending().some((op) => op.op === 'tab.close' && op.id === id);
   }, { url: `https://${q}.example/`, id });
   expect(closed).toBe(false);
   expect((await desk.tab(id)).closed).toBe(0);
+});
+
+test('closing a window closes its tabs; quitting with more windows (closed one by one) keeps them', async ({ context, sw }) => {
+  const desk = await emptySession();
+  const a = unique('wina');
+  const b = unique('winb');
+  await (context.pages()[0] || await context.newPage()).goto(`https://${a}.example/`);
+  await connect(context, sw);
+  const synced = async (u) => {
+    const find = async () => (await desk.state()).tabs.find((t) => t.url === `https://${u}.example/` && !t.closed);
+    await expect.poll(async () => Boolean(await find())).toBe(true);
+    return (await find()).id;
+  };
+  const idA = await synced(a);
+  const winB = await sw.evaluate(async (url) => (await chrome.windows.create({ url })).id, `https://${b}.example/`);
+  const idB = await synced(b);
+
+  // another window stays open: the tab of the closed window is closed on the server
+  await sw.evaluate((id) => chrome.windows.remove(id), winB);
+  await expect.poll(async () => (await desk.tab(idB)).closed).toBeGreaterThan(0);
+
+  // quitting: the browser closes the window with the tab while another one is still open, then that one
+  const winC = await sw.evaluate(async () => (await chrome.windows.create({ url: 'about:blank' })).id);
+  const closed = await sw.evaluate(async ({ url, id, winC }) => {
+    const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
+    await engine.onTabRemoved(tab.id, { windowId: tab.windowId, isWindowClosing: true });
+    await chrome.windows.remove(winC);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await engine.chain;
+    return engine.sync.pending().some((op) => op.op === 'tab.close' && op.id === id);
+  }, { url: `https://${a}.example/`, id: idA, winC });
+  expect(closed).toBe(false);
+  expect((await desk.tab(idA)).closed).toBe(0);
+});
+
+test('a replaced tab keeps its link; a service worker start closes a leftover capture window', async ({ context, sw }) => {
+  const desk = await emptySession();
+  const r = unique('repl');
+  await (context.pages()[0] || await context.newPage()).goto(`https://${r}.example/`);
+  await connect(context, sw);
+  await expect.poll(async () => (await desk.state()).tabs.some((t) => t.url === `https://${r}.example/` && !t.closed)).toBe(true);
+  const id = (await desk.state()).tabs.find((t) => t.url === `https://${r}.example/` && !t.closed).id;
+  const moved = await sw.evaluate(async (id) => {
+    const old = engine.tabIdOf(id);
+    await engine.queue(() => engine.onTabReplaced(old + 100000, old)); // e.g. discarding gave the tab a new id
+    const linked = engine.tabIdOf(id) === old + 100000 && !engine.links.has(old);
+    await engine.queue(() => engine.onTabReplaced(old, old + 100000));
+    return linked;
+  }, id);
+  expect(moved).toBe(true);
+
+  // a capture interrupted by a stopped service worker left its minimized window open
+  const exists = await sw.evaluate(async () => {
+    const w = await chrome.windows.create({ url: 'about:blank', state: 'minimized', focused: false });
+    await chrome.storage.session.set({ captureWindowId: w.id });
+    await engine.init();
+    return chrome.windows.get(w.id).then(() => true, () => false);
+  });
+  expect(exists).toBe(false);
 });
 
 test('saving to a group captures the page; the capture queue loads pages that are not open', async ({ context, sw }) => {

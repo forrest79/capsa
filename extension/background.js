@@ -25,16 +25,7 @@ chrome.tabs.onAttached.addListener((tabId) => {
   run(() => engine.onTabChanged(tabId));
   ready.then(() => engine.scheduleOrder());
 });
-chrome.tabs.onReplaced.addListener((added, removed) => run(async () => {
-  // Prerendering or discarding replaced the tab: keep its link.
-  const id = engine.links.get(removed);
-  if (id) {
-    engine.links.delete(removed);
-    engine.links.set(added, id);
-    await engine.saveLinks();
-  }
-  await engine.onTabChanged(added);
-}));
+chrome.tabs.onReplaced.addListener((added, removed) => run(() => engine.onTabReplaced(added, removed)));
 chrome.windows.onRemoved.addListener((windowId) => ready.then(() => engine.onWindowRemoved(windowId)));
 
 chrome.runtime.onStartup.addListener(() => ready); // init() reconciles on a new browser session

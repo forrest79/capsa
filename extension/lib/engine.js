@@ -20,6 +20,7 @@ export const DEFAULTS = {
 const MAX_CAPTURE_ATTEMPTS = 3;
 const CAPTURE_TIMEOUT = 60_000;
 const CAPTURE_SETTLE = 3000;
+const WINDOW_CLOSE_DELAY = 1500; // a quitting browser closes its windows one after another within this time
 
 export async function getConfig() {
   const { config } = await local.get('config');
@@ -44,6 +45,7 @@ export class Engine {
     this.captureWindowId = null;
     this.captureReady = Promise.resolve();
     this.updateTimers = new Map();
+    this.closingWindows = new Map(); // browser window id → synced ids of its closed tabs
   }
 
   // Runs fn after everything queued before it; errors are logged, never break the queue.
@@ -59,6 +61,8 @@ export class Engine {
     this.links = new Map(s.links || []);
     this.winLinks = new Map(s.winLinks || []);
     this.captureWindowId = s.captureWindowId ?? null;
+    // A capture window of a stopped service worker (its capture was interrupted) is not needed any more.
+    await this.closeCaptureWindow();
     if (!this.configured()) return;
     await this.startSync();
     if (!s.started) {
@@ -193,11 +197,44 @@ export class Engine {
     await this.saveLinks();
     if (!this.active()) return;
     if (isWindowClosing) {
-      const others = (await chrome.windows.getAll({ windowTypes: ['normal'] }))
-        .filter((w) => w.id !== windowId && w.id !== this.captureWindowId && !w.incognito);
-      if (!others.length) return; // the last window is closing (the browser quits): keep the session
+      this.windowClosing(windowId, syncId);
+      return;
     }
     await this.sync.enqueue({ op: 'tab.close', id: syncId });
+  }
+
+  // The tabs of a closed window are closed on the server only when another window stays open a while later:
+  // a quitting browser closes its windows one by one (the service worker stops before the timer), and closing
+  // the last window must never close tabs on the server.
+  windowClosing(windowId, syncId) {
+    const ids = this.closingWindows.get(windowId);
+    if (ids) {
+      ids.push(syncId);
+      return;
+    }
+    this.closingWindows.set(windowId, [syncId]);
+    setTimeout(() => this.queue(() => this.closeWindowTabs(windowId)), WINDOW_CLOSE_DELAY);
+  }
+
+  async closeWindowTabs(windowId) {
+    const ids = this.closingWindows.get(windowId) || [];
+    this.closingWindows.delete(windowId);
+    if (!this.active()) return;
+    const others = (await chrome.windows.getAll({ windowTypes: ['normal'] }))
+      .filter((w) => w.id !== windowId && w.id !== this.captureWindowId && !w.incognito);
+    if (!others.length) return; // the last window closed (the browser quits): keep the session
+    for (const id of ids) await this.sync.enqueue({ op: 'tab.close', id });
+  }
+
+  // Prerendering or discarding replaced a browser tab: the new one keeps its link.
+  async onTabReplaced(added, removed) {
+    const id = this.links.get(removed);
+    if (id) {
+      this.links.delete(removed);
+      this.links.set(added, id);
+      await this.saveLinks();
+    }
+    await this.onTabChanged(added);
   }
 
   onWindowRemoved(windowId) {
@@ -302,7 +339,9 @@ export class Engine {
       const tab = await chrome.tabs.get(tabId).catch(() => null);
       if (!tab || tab.active || tab.discarded) return;
       if (isSyncableUrl(tab.url)) {
-        await chrome.tabs.discard(tabId).catch(() => {});
+        // Discarding may replace the tab (a new id); onReplaced is not relied on to keep the link.
+        const discarded = await chrome.tabs.discard(tabId).catch(() => null);
+        if (discarded && discarded.id !== tabId) this.queue(() => this.onTabReplaced(discarded.id, tabId));
         return;
       }
     }
