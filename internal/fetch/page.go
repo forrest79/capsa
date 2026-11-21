@@ -212,11 +212,14 @@ func dataURI(mediaType string, body []byte) string {
 	return "data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(body)
 }
 
-// firstCandidate returns the URL of the first srcset candidate.
+// firstCandidate returns the URL of the first srcset candidate. A URL runs up to whitespace (it may contain
+// commas, e.g. CDN transformations "w_800,c_limit"), a trailing comma ends the candidate.
 func firstCandidate(srcset string) string {
-	first, _, _ := strings.Cut(strings.TrimSpace(srcset), ",")
-	url, _, _ := strings.Cut(strings.TrimSpace(first), " ")
-	return url
+	ref := strings.TrimLeft(srcset, " \t\n\r\f,")
+	if end := strings.IndexAny(ref, " \t\n\r\f"); end >= 0 {
+		ref = ref[:end]
+	}
+	return strings.TrimRight(ref, ",")
 }
 
 func hasToken(list, token string) bool {

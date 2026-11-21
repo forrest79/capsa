@@ -211,3 +211,19 @@ func TestPage(t *testing.T) {
 		t.Errorf("small limit: %d bytes, %v", len(small), err)
 	}
 }
+
+func TestFirstCandidate(t *testing.T) {
+	for srcset, want := range map[string]string{
+		"":                              "",
+		"a.png":                         "a.png",
+		" a.png 1x, b.png 2x":           "a.png",
+		"a.png, b.png 2x":               "a.png",
+		"\n  a.png\t480w,b.png 800w":    "a.png",
+		"/fetch/w_800,c_limit/x.jpg 1x": "/fetch/w_800,c_limit/x.jpg",
+		", a.png":                       "a.png",
+	} {
+		if got := firstCandidate(srcset); got != want {
+			t.Errorf("%q → %q, want %q", srcset, got, want)
+		}
+	}
+}
