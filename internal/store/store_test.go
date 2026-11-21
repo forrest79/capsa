@@ -638,3 +638,23 @@ func TestJournal(t *testing.T) {
 		t.Errorf("after re-enabling = %+v", entries)
 	}
 }
+
+func TestWriteAtomic(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "f.json")
+	if err := writeAtomic(path, []byte("1")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "1" {
+		t.Errorf("content %q", b)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("temporary file left: %v", entries)
+	}
+	if err := writeAtomic(filepath.Join(dir, "missing", "f.json"), []byte("1")); err == nil {
+		t.Error("no error for a missing directory")
+	}
+	if err := syncDir(filepath.Join(dir, "missing")); err == nil {
+		t.Error("syncDir of a missing directory")
+	}
+}

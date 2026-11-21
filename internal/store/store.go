@@ -281,7 +281,7 @@ func (s *Store) notify(rev int64) {
 	}
 }
 
-// saveLocked writes the state atomically (temporary file, fsync, rename).
+// saveLocked writes the state atomically (temporary file, fsync, rename, fsync of the directory).
 func (s *Store) saveLocked() error {
 	f := file{
 		Rev: s.rev, PurgedRev: s.purgedRev,
@@ -329,7 +329,20 @@ func writeAtomic(path string, b []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
+}
+
+// syncDir makes a rename in the directory durable (a crash right after it could lose it otherwise).
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }
 
 // purgeLocked removes tombstones older than the retention period; it reports whether anything was removed.
