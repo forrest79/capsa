@@ -40,6 +40,22 @@ CREATE TABLE IF NOT EXISTS versions (
 	PRIMARY KEY (kind, id, rev)
 );
 CREATE INDEX IF NOT EXISTS versions_rev ON versions (rev);
+-- The latest version of each record, searched by the history screen (versions grows forever).
+CREATE TABLE IF NOT EXISTS latest (
+	kind text NOT NULL,
+	id text NOT NULL,
+	rev bigint NOT NULL,
+	at timestamptz NOT NULL,
+	data jsonb NOT NULL,
+	PRIMARY KEY (kind, id)
+);
+CREATE INDEX IF NOT EXISTS latest_rev ON latest (rev);
+-- filled from versions once (an archive from before the table)
+INSERT INTO latest (kind, id, rev, at, data)
+	SELECT DISTINCT ON (kind, id) kind, id, rev, at, data FROM versions
+	WHERE NOT EXISTS (SELECT 1 FROM latest)
+	ORDER BY kind, id, rev DESC
+ON CONFLICT DO NOTHING;
 `
 
 // Archive is the PostgreSQL archive.
@@ -130,6 +146,13 @@ func (a *Archive) Write(ctx context.Context, entries []store.JournalEntry) error
 		return err
 	}
 	defer stmt.Close()
+	latest, err := tx.PrepareContext(ctx, `INSERT INTO latest (kind, id, rev, at, data) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (kind, id) DO UPDATE SET rev = EXCLUDED.rev, at = EXCLUDED.at, data = EXCLUDED.data
+		WHERE latest.rev < EXCLUDED.rev`)
+	if err != nil {
+		return err
+	}
+	defer latest.Close()
 	for _, e := range entries {
 		at := time.UnixMilli(e.At)
 		for _, r := range records(e.Changes) {
@@ -138,6 +161,9 @@ func (a *Archive) Write(ctx context.Context, entries []store.JournalEntry) error
 				return err
 			}
 			if _, err := stmt.ExecContext(ctx, r.kind, r.id, r.rev, at, r.by, data); err != nil {
+				return err
+			}
+			if _, err := latest.ExecContext(ctx, r.kind, r.id, r.rev, at, data); err != nil {
 				return err
 			}
 		}
@@ -217,12 +243,9 @@ func (a *Archive) History(ctx context.Context, q Query) ([]Version, string, erro
 	}
 	pattern := "%" + likeEscaper.Replace(strings.TrimSpace(q.Text)) + "%"
 	rows, err := a.db.QueryContext(ctx, `
-		SELECT kind, id, rev, at, data FROM (
-			SELECT DISTINCT ON (kind, id) kind, id, rev, at, data FROM versions
-			WHERE kind = ANY(string_to_array($1, ','))
-			ORDER BY kind, id, rev DESC
-		) latest
-		WHERE (data->>'title' ILIKE $2 OR data->>'name' ILIKE $2 OR data->>'url' ILIKE $2)
+		SELECT kind, id, rev, at, data FROM latest
+		WHERE kind = ANY(string_to_array($1, ','))
+			AND (data->>'title' ILIKE $2 OR data->>'name' ILIKE $2 OR data->>'url' ILIKE $2)
 			AND (rev, kind, id) < ($3, $4, $5)
 		ORDER BY rev DESC, kind DESC, id DESC
 		LIMIT $6`,

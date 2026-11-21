@@ -27,7 +27,7 @@ func open(t *testing.T) *Archive {
 	if err := a.init(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.db.Exec("TRUNCATE versions"); err != nil {
+	if _, err := a.db.Exec("TRUNCATE versions, latest"); err != nil {
 		t.Fatal(err)
 	}
 	return a
@@ -132,6 +132,33 @@ func TestShipAndHistory(t *testing.T) {
 		if _, _, err := a.History(ctx, bad); err != ErrBadQuery {
 			t.Errorf("%+v: %v", bad, err)
 		}
+	}
+}
+
+// An archive from before the latest table: it is filled from versions once.
+func TestLatestFilled(t *testing.T) {
+	a := open(t)
+	ctx := context.Background()
+	for rev, title := range map[int]string{1: "old", 2: "new"} {
+		if _, err := a.db.Exec(`INSERT INTO versions (kind, id, rev, at, by, data) VALUES ('tab', 't', $1, now(), 'd', $2)`,
+			rev, `{"id":"t","title":"`+title+`"}`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.ready = false
+	if err := a.init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	list, _, err := a.History(ctx, Query{})
+	if err != nil || len(list) != 1 || list[0].Rev != 2 {
+		t.Fatalf("History = %v %v", list, err)
+	}
+	// an older version written later does not replace the latest one
+	if err := a.Write(ctx, []store.JournalEntry{{At: 1, Changes: store.Changes{Tabs: []store.Tab{{ID: "t", Rev: 1}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if list, _, _ := a.History(ctx, Query{Text: "new"}); len(list) != 1 {
+		t.Errorf("latest replaced by an older version: %v", list)
 	}
 }
 

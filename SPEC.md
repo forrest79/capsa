@@ -181,7 +181,7 @@ With `postgres` set in the config:
 
 - Every committed revision (operations, snapshots, refresh) appends its changed records to `journal.jsonl` in the data directory (fsynced, before `state.json` is replaced). The first start with the archive enabled writes the whole current state to the journal.
 - A background archiver copies the journal into PostgreSQL and then removes the copied lines; it retries every minute, so the app keeps working when PostgreSQL is down.
-- One table: `versions (kind, id, rev, at, by, data jsonb, primary key (kind, id, rev))`, created on first use (the server starts even when PostgreSQL is down). Records are kept forever; purging only affects `state.json`. Snapshot files are not archived.
+- Table `versions (kind, id, rev, at, by, data jsonb, primary key (kind, id, rev))` with every version and table `latest (kind, id, rev, at, data, primary key (kind, id))` with the latest one (searched by the history; filled from `versions` when it is new), created on first use (the server starts even when PostgreSQL is down). Records are kept forever; purging only affects `state.json`. Snapshot files are not archived.
 
 ## 8. PWA (phone)
 
