@@ -3,6 +3,7 @@
 import { choose, confirm, favicon, h, openUrl, prompt, toast } from '../dom.js';
 import { RSS_GROUP, domain, groupItems, uuid } from '../shared/model.js';
 import { itemCount } from './groups.js';
+import { pickGroup } from './pick.js';
 
 export const groupView = {
   mount(main, ctx, id) {
@@ -57,6 +58,7 @@ async function itemMenu(ctx, it) {
     { label: 'Open', value: 'open' },
     it.snapshot && { label: 'Read the snapshot', value: 'read' },
     { label: 'Send to tabs', value: 'tab' },
+    { label: 'Move to group', value: 'move' },
     { label: it.snapshot ? 'Capture again' : 'Capture', value: 'capture' },
     { label: 'Remove from group', value: 'remove', danger: true },
   ].filter(Boolean));
@@ -67,6 +69,14 @@ async function itemMenu(ctx, it) {
       await ctx.enqueue(tabOp(it));
       toast('Sent to tabs');
       break;
+    case 'move': {
+      const picked = await pickGroup(ctx, { title: 'Move to group', exclude: it.group });
+      if (!picked) break;
+      await ctx.enqueue({ op: 'item.put', id: it.id, group: picked.group });
+      const name = ctx.view().groups[picked.group]?.name;
+      toast(`Moved to ${name}`, { action: { label: 'Undo', run: () => ctx.enqueue({ op: 'item.put', id: it.id, group: it.group, pos: it.pos }) } });
+      break;
+    }
     case 'capture':
       await ctx.enqueue({ op: 'item.recapture', id: it.id });
       toast('The page will be captured again.');

@@ -3,10 +3,10 @@
 import { h, openDialog } from '../dom.js';
 import { groups, uuid } from '../shared/model.js';
 
-// Resolves with {group, close} or null. closeOption: label of a "close after saving" checkbox (omitted when null).
-// A new group is created (enqueued) before resolving.
-export async function pickGroup(ctx, { title = 'Save to group', closeOption = null } = {}) {
-  const list = groups(ctx.view());
+// Resolves with {group, close} or null. closeOption: label of a "close after saving" checkbox (omitted when null);
+// exclude: id of a group not offered (the one the pages are in). A new group is created (enqueued) before resolving.
+export async function pickGroup(ctx, { title = 'Save to group', closeOption = null, exclude = null } = {}) {
+  const list = groups(ctx.view()).filter((g) => g.id !== exclude);
   const result = await openDialog((close) => {
     const name = h('input', { name: 'name', placeholder: 'New group', autocomplete: 'off', 'aria-label': 'New group name' });
     const closeBox = closeOption && h('input', { type: 'checkbox', name: 'close' });

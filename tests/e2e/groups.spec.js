@@ -41,6 +41,47 @@ test('create, rename, open as tabs, remove an item, delete a group', async ({ pa
   await expect.poll(async () => (await desk.state()).groups.find((x) => x.id === gid).deleted).toBeGreaterThan(0);
 });
 
+test('move a page to another group (existing or new), with undo', async ({ page }) => {
+  const desk = await device();
+  const a = unique('ga');
+  const b = unique('gb');
+  const it = unique('mi');
+  await desk.ops(
+    { op: 'group.put', id: a, name: `From ${a}` },
+    { op: 'group.put', id: b, name: `To ${b}` },
+    { op: 'item.put', id: it, group: a, url: `https://${it}.example/`, title: `Page ${it}` },
+  );
+  await desk.api.put(`/api/snapshots/${it}`, { data: mhtml('<p>kept</p>') });
+  await login(page, `#/group/${a}`);
+  await expect(main(page).locator(`li[data-id="${it}"]`)).toBeVisible();
+
+  await page.getByRole('button', { name: `Actions for Page ${it}` }).click();
+  await page.getByRole('button', { name: 'Move to group' }).click();
+  // the group the page is in is not offered
+  await expect(page.getByRole('dialog').getByRole('button', { name: `From ${a}` })).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('button', { name: `To ${b}` }).click();
+  await expect(main(page).getByText('No pages in this group.')).toBeVisible();
+  await expect(page.getByText(`Moved to To ${b}`)).toBeVisible();
+  await expect.poll(async () => (await desk.state()).items.find((x) => x.id === it)?.group).toBe(b);
+  expect((await desk.state()).items.find((x) => x.id === it).snapshot).toBeTruthy();
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(main(page).locator(`li[data-id="${it}"]`)).toBeVisible();
+  await expect.poll(async () => (await desk.state()).items.find((x) => x.id === it)?.group).toBe(a);
+
+  // into a new group
+  const fresh = unique('New');
+  await page.getByRole('button', { name: `Actions for Page ${it}` }).click();
+  await page.getByRole('button', { name: 'Move to group' }).click();
+  await page.getByRole('dialog').getByLabel('New group name').fill(fresh);
+  await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
+  await expect(main(page).getByText('No pages in this group.')).toBeVisible();
+  await expect.poll(async () => {
+    const st = await desk.state();
+    return st.groups.find((g) => g.id === st.items.find((x) => x.id === it)?.group)?.name;
+  }).toBe(fresh);
+});
+
 test('pages in groups: snapshots are downloaded and readable offline', async ({ page, context }) => {
   const desk = await device();
   const gid = unique('og');
