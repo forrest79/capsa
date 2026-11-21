@@ -75,8 +75,10 @@ func TestGet(t *testing.T) {
 		case "/redirect":
 			http.Redirect(w, r, "/plain", http.StatusFound)
 		case "/plain":
-			if r.UserAgent() != UserAgent {
-				t.Errorf("user agent %q", r.UserAgent())
+			for k, v := range headers {
+				if r.Header.Get(k) != v {
+					t.Errorf("header %s: %q", k, r.Header.Get(k))
+				}
 			}
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.Write([]byte("hello"))

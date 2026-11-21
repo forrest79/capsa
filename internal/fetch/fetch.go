@@ -22,8 +22,17 @@ var ErrForbiddenAddress = errors.New("address not allowed")
 // ErrTooLarge is returned when a response is larger than the limit.
 var ErrTooLarge = errors.New("too large")
 
-// UserAgent is sent with every request (generic, nothing identifies the user).
-const UserAgent = "Mozilla/5.0 (compatible; Capsa; +https://github.com/forrest79/capsa)"
+// UserAgent is sent with every request: a common desktop Chrome (generic, nothing identifies the user),
+// sites block unknown clients (HTTP 403).
+const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
+
+// headers are sent with every request like a browser does (Accept-Encoding is added by net/http).
+var headers = map[string]string{
+	"User-Agent":                UserAgent,
+	"Accept":                    "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+	"Accept-Language":           "en-US,en;q=0.9",
+	"Upgrade-Insecure-Requests": "1",
+}
 
 const maxRedirects = 10
 
@@ -103,8 +112,9 @@ func Get(ctx context.Context, c *http.Client, rawURL string, limit int64) (*Resp
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Accept", "*/*")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	res, err := c.Do(req)
 	if err != nil {
 		return nil, err
