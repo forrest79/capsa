@@ -255,12 +255,12 @@ test('a replaced tab keeps its link; a service worker start closes a leftover ca
   expect(exists).toBe(false);
 });
 
-test('saving to a group captures the page; the capture queue loads pages that are not open', async ({ context, sw }) => {
+test('saving to a group captures the page; pages not open are opened for a capture unless the option is off', async ({ context, sw }) => {
   const desk = await emptySession();
   const page = context.pages()[0] || await context.newPage();
   const s = unique('save');
   await page.goto(`https://${s}.example/`);
-  await connect(context, sw);
+  const ext = await connect(context, sw);
   const gid = unique('g');
   await desk.ops({ op: 'group.put', id: gid, name: `Saved ${gid}` });
   await expect.poll(() => sw.evaluate((id) => Boolean(engine.sync.view().groups[id]), gid)).toBe(true);
@@ -275,13 +275,42 @@ test('saving to a group captures the page; the capture queue loads pages that ar
   await expect.poll(() => urls(sw)).not.toContain(`https://${s}.example/`); // closed after saving…
   expect((await desk.state()).tabs.some((t) => t.url === `https://${s}.example/` && !t.closed)).toBe(false); // …and removed
 
-  // an item added elsewhere is captured in the hidden capture window, which is never synchronized
+  // with the option off an item added elsewhere is not opened by itself…
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${ext}/options.html`);
+  const option = options.getByLabel('Capture also pages not open here');
+  await expect(option).toBeChecked(); // on by default
+  await option.uncheck();
+  await expect.poll(() => sw.evaluate(() => engine.config.captureClosed)).toBe(false);
   const other = unique('later');
   const iid = unique('i');
   await desk.ops({ op: 'item.put', id: iid, group: gid, url: `https://${other}.example/`, title: 'Later' });
-  await expect.poll(async () => (await desk.state()).items.find((i) => i.id === iid)?.snapshot?.size || 0, { timeout: 30_000 }).toBeGreaterThan(0);
-  expect((await desk.state()).tabs.some((t) => t.url === `https://${other}.example/`)).toBe(false);
-  await expect.poll(() => urls(sw)).not.toContain(`https://${other}.example/`);
+  await expect.poll(() => sw.evaluate((id) => Boolean(engine.sync.view().items[id]), iid)).toBe(true);
+  expect(await sw.evaluate(async () => {
+    let opened = 0;
+    const count = () => { opened++; };
+    chrome.tabs.onCreated.addListener(count);
+    await engine.runCapture();
+    await new Promise((r) => setTimeout(r, 3000));
+    chrome.tabs.onCreated.removeListener(count);
+    return opened;
+  })).toBe(0);
+  expect((await desk.state()).items.find((i) => i.id === iid).snapshot?.source).not.toBe('extension');
+
+  // …but captured when the user opens it
+  const opened = await context.newPage();
+  await opened.goto(`https://${other}.example/`);
+  await expect.poll(async () => (await desk.state()).items.find((i) => i.id === iid)?.snapshot?.source, { timeout: 20_000 }).toBe('extension');
+
+  // with the option on a page is captured in the hidden capture window, which is never synchronized
+  await option.check();
+  await expect.poll(() => sw.evaluate(() => engine.config.captureClosed)).toBe(true);
+  const hidden = unique('hidden');
+  const hid = unique('i');
+  await desk.ops({ op: 'item.put', id: hid, group: gid, url: `https://${hidden}.example/`, title: 'Hidden' });
+  await expect.poll(async () => (await desk.state()).items.find((i) => i.id === hid)?.snapshot?.size || 0, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect((await desk.state()).tabs.some((t) => t.url === `https://${hidden}.example/`)).toBe(false);
+  await expect.poll(() => urls(sw)).not.toContain(`https://${hidden}.example/`);
 });
 
 test('a tab is saved offline from the popup only; navigating elsewhere drops it', async ({ context, sw }) => {

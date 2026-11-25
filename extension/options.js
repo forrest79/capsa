@@ -21,7 +21,7 @@ async function render() {
   }
   $('account').textContent = `${config.username} at ${config.server} as “${config.deviceName}”.`;
   const settings = $('settings-form');
-  for (const name of ['includePinned', 'lazy', 'paused']) settings[name].checked = config[name];
+  for (const name of ['includePinned', 'lazy', 'captureClosed', 'paused']) settings[name].checked = config[name];
 }
 
 function defaultDeviceName() {

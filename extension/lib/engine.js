@@ -15,7 +15,7 @@ const session = chrome.storage.session; // cleared when the browser (or the exte
 
 export const DEFAULTS = {
   server: '', token: '', deviceId: '', deviceName: '', username: '',
-  includePinned: false, lazy: true, paused: false,
+  includePinned: false, lazy: true, captureClosed: true, paused: false,
 };
 
 const MAX_CAPTURE_ATTEMPTS = 3;
@@ -381,7 +381,8 @@ export class Engine {
     this.captureTimer = setTimeout(() => this.runCapture(), 1000);
   }
 
-  // Captures the tabs and items that need a snapshot, one at a time; each is tried at most MAX_CAPTURE_ATTEMPTS times
+  // Captures the tabs and items that need a snapshot, one at a time, from the loaded browser tabs showing them;
+  // pages not open here are opened in the capture window, unless the captureClosed option is off. Each is tried at most MAX_CAPTURE_ATTEMPTS times
   // (counted again after a new recapture request). A tab still loading in the browser waits until it has loaded
   // (onTabChanged schedules another run then).
   async runCapture() {
@@ -403,8 +404,10 @@ export class Engine {
         done.add(page.id);
         const linked = view.tabs[page.id] ? await this.linkedTab(page.id) : null;
         if (linked && linked.status !== 'complete') continue;
+        const tab = linked || await this.loadedTab(page.url);
+        if (!tab && !this.config.captureClosed) continue; // option off: captured when the user opens it
         try {
-          await this.captureItem(page, linked?.id ?? null);
+          await this.captureItem(page, tab?.id ?? null);
           delete attempts[page.id];
         } catch (e) {
           const want = page.wantSnapshot || 0;
@@ -430,22 +433,31 @@ export class Engine {
     return tab && !tab.discarded && normalizeUrl(tab.url || tab.pendingUrl) === normalizeUrl(url) ? tab : null;
   }
 
-  // Captures a tab's or an item's page: from tabId, or a loaded tab showing it, or the capture window.
-  async captureItem(item, tabId = null) {
-    let tab = null;
-    let temporary = false;
-    if (tabId !== null) {
-      tab = await chrome.tabs.get(tabId);
-    } else {
-      tab = (await chrome.tabs.query({})).find((t) => !t.incognito && !t.discarded && t.status === 'complete' &&
-        normalizeUrl(t.url) === normalizeUrl(item.url));
+  // Any loaded browser tab showing the URL.
+  async loadedTab(url) {
+    return (await chrome.tabs.query({})).find((t) => !t.incognito && !t.discarded && t.status === 'complete' &&
+      normalizeUrl(t.url) === normalizeUrl(url));
+  }
+
+  // Chrome's first capture may return a Blob whose temporary file is already gone (reading it fails): the bytes
+  // are read here and the capture is tried again.
+  async saveAsMHTML(tabId, tries = 3) {
+    for (;;) {
+      const blob = await chrome.pageCapture.saveAsMHTML({ tabId });
+      try {
+        return new Blob([await blob.arrayBuffer()]);
+      } catch (e) {
+        if (--tries <= 0) throw e;
+      }
     }
-    if (!tab) {
-      tab = await this.openCaptureTab(item.url);
-      temporary = true;
-    }
+  }
+
+  // Captures a tab's or an item's page from the browser tab tabId, or (null) from the capture window.
+  async captureItem(item, tabId) {
+    const temporary = tabId === null;
+    const tab = temporary ? await this.openCaptureTab(item.url) : await chrome.tabs.get(tabId);
     try {
-      const mhtml = await chrome.pageCapture.saveAsMHTML({ tabId: tab.id });
+      const mhtml = await this.saveAsMHTML(tab.id);
       await this.client.request('PUT', `/api/snapshots/${item.id}`, mhtml);
     } finally {
       if (temporary) await chrome.tabs.remove(tab.id).catch(() => {});
@@ -572,7 +584,7 @@ export class Engine {
     for (const { tab, id } of saved) {
       try {
         const t = await chrome.tabs.get(tab.id);
-        if (t.discarded || normalizeUrl(t.url) !== normalizeUrl(tab.url)) continue; // the queue loads it later
+        if (t.discarded || normalizeUrl(t.url) !== normalizeUrl(tab.url)) continue; // the queue captures it once it is loaded
         await this.captureItem({ id, url: t.url }, t.id);
       } catch (e) {
         console.warn('capsa: capture failed', tab.url, e);

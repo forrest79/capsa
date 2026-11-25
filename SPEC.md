@@ -99,6 +99,7 @@ Server URL, username, password and device name (default `Chrome on <OS>`) → lo
 
 - *Include pinned tabs* (default: off; pinned tabs are usually permanent apps like mail)
 - *Open all tabs not open here unloaded* (default: on; *Open all* discards them right after creation, like Chrome's lazy session restore)
+- *Capture also pages not open here* (default: on; see Snapshots)
 - *Pause sync* (also in the popup)
 
 ### What is synced
@@ -153,7 +154,7 @@ Context menu on pages and links: *Save to group ▸ (groups…, New group…)*; 
 ### Snapshots (capture)
 
 - `chrome.pageCapture.saveAsMHTML(tab)` → `PUT /api/snapshots/{id}`. MHTML captures the rendered page with its CSS, images and fonts, including logged-in content.
-- Items and tabs saved offline that need a snapshot, and those whose snapshot came from the server, go to a **capture queue** (tabs first). A synced tab is captured from its own browser tab once that has loaded (a tab still loading waits; a finished load runs the queue again). Other pages open in a loaded tab are captured from there. Otherwise it's opened in a minimized *capture window* (one page at a time, 3 s after load, 60 s timeout), captured and closed.
+- Items and tabs saved offline that need a snapshot, and those whose snapshot came from the server, go to a **capture queue** (tabs first). A synced tab is captured from its own browser tab once that has loaded (a tab still loading waits; a finished load runs the queue again). Other pages open in a loaded tab are captured from there. Otherwise, with the option *Capture also pages not open here* (default: on), it's opened in a minimized *capture window* (one page at a time, 3 s after load, 60 s timeout), captured and closed; with the option off it keeps the server's copy until you open it.
 - A failed capture is retried at most 3 times. The popup shows the number of failed pages per group.
 
 ## 7. Server: MHTML → HTML

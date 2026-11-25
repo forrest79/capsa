@@ -140,7 +140,9 @@ On the server itself: build, then `sudo install -m 755 bin/capsa /usr/local/bin/
 2. Open `chrome://extensions`, turn on *Developer mode*, choose *Load unpacked* and select the folder.
 3. The options page opens: enter the server URL, username, password and a device name, then *Connect*.
 
-When you connect, the browser's tabs and the server's tabs are merged: tabs from your other devices open in this browser.
+When you connect, the browser's tabs and the server's tabs are merged: tabs from your other devices are listed in the popup and counted on the icon; the extension never opens them by itself.
+
+Offline copies are captured from the tabs you have open. Other pages are opened for a moment, one by one, in a minimized window; turn off the option *Capture also pages not open here* to keep the server's copy of them until you open them.
 
 The popup (toolbar icon) shows the status, saves the current tab offline (*Save offline*) or deletes it, lists the tabs not open in this browser (*Open*, *Delete*, *Open all*; their number is on the icon), and lets you save the current, selected or all tabs of the window to a group (optionally closing them). It also lists groups (open, number of captured pages) and recently removed tabs (*Restore*), and can pause synchronization. Right-click a page or a link: *Save to group ▸*.
 

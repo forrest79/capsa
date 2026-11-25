@@ -23,7 +23,7 @@
     </div>
     <label>Device name <input name="deviceName" required></label>
     <p class="muted">After connecting, the tabs of this browser and the tabs on the server are merged:
-      tabs from your other devices are opened here, and tabs open here appear on the other devices.</p>
+      tabs open here appear on your other devices, and tabs from there are listed in the popup (they are not opened automatically).</p>
     <p id="login-error" class="error" role="alert"></p>
     <div><button class="primary">Connect</button></div>
   </form>
@@ -40,6 +40,7 @@
   <form id="settings-form">
     <label class="check"><input type="checkbox" name="includePinned"> Synchronize pinned tabs</label>
     <label class="check"><input type="checkbox" name="lazy"> Open all tabs not open here unloaded (they load when you switch to them)</label>
+    <label class="check"><input type="checkbox" name="captureClosed"> Capture also pages not open here (each is opened for a moment in a minimized window)</label>
     <label class="check"><input type="checkbox" name="paused"> Pause synchronization</label>
     <p id="settings-saved" class="ok" role="status"></p>
   </form>
