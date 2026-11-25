@@ -1,7 +1,7 @@
 // The extension's synchronization engine: sends the browser's tabs to the server, follows changes and removals
 // made elsewhere, lists the server's tabs that are not open here (opened only on request), pairs tabs again after
 // a browser start, captures page snapshots (of tabs saved offline and every page in a group), and performs the
-// popup's actions. Closing a tab or a window in the browser never removes it from the server: only Delete does.
+// popup's actions. Closing a tab removes it from the server, closing a window or the browser does not.
 //
 // Every browser event and every remote change is handled in one serialized queue, so the engine's own
 // actions (opening and closing tabs) are linked before their events are processed and never echo back.
@@ -178,7 +178,7 @@ export class Engine {
     if (rec?.closed) return; // closed on another device: applyRemote closes it
     const win = await this.winOf(tab.windowId);
     if (!syncId) {
-      // a page not open here (e.g. a closed tab reopened) takes its server tab back instead of a duplicate
+      // a page not open here (e.g. one of a closed window) takes its server tab back instead of a duplicate
       rec = missingFor(this.missing(), url, win);
       syncId = rec?.id || uuid();
       this.links.set(tabId, syncId);
@@ -207,10 +207,14 @@ export class Engine {
     return win;
   }
 
-  // A closed browser tab (also a closed window, a quitting browser) stays on the server, it is only not open here.
-  async onTabRemoved(tabId) {
-    if (!this.links.delete(tabId)) return;
+  // A closed browser tab is removed from the session. Tabs closed with their window stay on the server, they are
+  // only not open here: a quitting browser closes its windows the same way.
+  async onTabRemoved(tabId, { isWindowClosing }) {
+    const syncId = this.links.get(tabId);
+    if (!syncId) return; // not synchronized, or closed by the engine
+    this.links.delete(tabId);
     await this.saveLinks();
+    if (!isWindowClosing && this.active()) await this.sync.enqueue({ op: 'tab.close', id: syncId });
   }
 
   // Prerendering or discarding replaced a browser tab: the new one keeps its link.

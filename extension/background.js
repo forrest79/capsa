@@ -19,7 +19,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.url !== undefined || info.pinned !== undefined) run(() => engine.onTabChanged(tabId));
   else if (info.title !== undefined || info.favIconUrl !== undefined || info.status === 'complete') ready.then(() => engine.tabUpdated(tabId));
 });
-chrome.tabs.onRemoved.addListener((tabId) => run(() => engine.onTabRemoved(tabId)));
+chrome.tabs.onRemoved.addListener((tabId, info) => run(() => engine.onTabRemoved(tabId, info)));
 chrome.tabs.onMoved.addListener(() => ready.then(() => engine.scheduleOrder()));
 chrome.tabs.onAttached.addListener((tabId) => {
   run(() => engine.onTabChanged(tabId));

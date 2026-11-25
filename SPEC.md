@@ -22,7 +22,7 @@ Deployment exactly like GoNotes: systemd service, nginx with HTTPS in front (req
 
 ## 3. Concepts
 
-- **Tabs**: the one shared list of open tabs ("the session"). Every tab belongs to a **window** (a desktop browser window), or to no window when it was added on the phone and no desktop has opened it yet. Closing a tab or a window in a browser never removes it from the session; only *Delete* (the app's ✕ / *Close*, the popup's *Delete*, *close after saving* to a group) does.
+- **Tabs**: the one shared list of open tabs ("the session"). Every tab belongs to a **window** (a desktop browser window), or to no window when it was added on the phone and no desktop has opened it yet. Closing a tab in a browser removes it from the session, like *Delete* (the app's ✕ / *Close*, the popup's *Delete*, *close after saving* to a group); closing a window or the browser does not.
 - **Recently removed**: deleted tabs (`closed` set) are kept 30 days and can be restored from any device.
 - **Groups**: named, ordered, saved lists of pages (**items**), independent of the open tabs. Saving tabs to a group can optionally close them. The built-in group **RSS** (id `rss`) holds the pages saved from feed entries; it cannot be renamed or deleted.
 - **Snapshots** (offline copies): every page in a group gets a **snapshot**, a self-contained HTML copy of the page; there is nothing to switch on. A tab gets one only when asked for (*Save offline*), because tabs include whatever you browse (mail, banking); the request belongs to that page, so a tab navigating elsewhere stops being saved. The server fetches a first copy itself right away; the desktop extension captures the rendered page (logged-in content too) and that copy replaces the server's. The PWA downloads all snapshots of pages and open tabs to the phone.
@@ -112,8 +112,9 @@ All event handling runs through one serialized queue, so the extension's own act
 
 - Tab created, or navigated to a new URL, title or favicon → `tab.put` (debounced 500 ms per tab).
 - Tab moved, attached or detached → `tabs.order` (and `tab.put` with the new `win`), debounced 1 s.
-- Tab closed (also a closed window, a quitting browser) → nothing is sent: the tab stays in the session and is only **not open here** any more.
-- A new local tab showing the URL (ignoring `#fragment`) of a tab not open here (e.g. a closed tab reopened) is linked to that server tab instead of adding a duplicate (one of the same window first).
+- Tab closed → `tab.close` (not while paused).
+- Tab closed with its window (`isWindowClosing`: a closed window, its last tab closed, a quitting browser) → nothing is sent: the tab stays in the session and is only **not open here** any more. A closed window cannot be told from a quitting browser.
+- A new local tab showing the URL (ignoring `#fragment`) of a tab not open here (e.g. one of a closed window) is linked to that server tab instead of adding a duplicate (one of the same window first).
 - Tab pinned with *Include pinned tabs* off → it leaves the session (`tab.close`).
 - Operations go to an outbox in `chrome.storage.local` and are sent immediately, or retried when the server is reachable again (offline work is kept).
 
@@ -242,7 +243,7 @@ Two sections, switched in the top bar: **Bookmarks** (bottom navigation: Tabs, G
 
 - Go: unit tests (state and operations, changes and reset, MHTML conversion, page fetching and inlining against `httptest` servers, the address filter, feed parsing, journal, auth) and HTTP integration tests. PostgreSQL tests run when `CAPSA_TEST_POSTGRES` holds a connection string, otherwise they are skipped.
 - JS: `node --test` for the pure modules (reconciliation and matching, outbox, URL extraction from shared text, op application, feed and entry helpers, OPML parsing).
-- Playwright e2e: the PWA (login, tabs, groups, offline reader of tabs and pages, share target, offline edits). The extension is loaded into Chromium together with the PWA: a tab opened in the browser appears in the PWA; closing it in the browser keeps it (listed as not open here, reopening links it back); a tab added elsewhere is only listed (badge, popup) until opened; deleting it in the PWA closes it in the browser; the popup opens, deletes and restores tabs; a tab is saved offline from the popup only, navigating drops it; save to a group → snapshot → readable offline; a server snapshot is replaced by the extension's. RSS: add a feed (served by the test server), refresh, save an entry to the RSS group, dismiss with undo, OPML import. History: search and send to tabs (with `CAPSA_TEST_POSTGRES`).
+- Playwright e2e: the PWA (login, tabs, groups, offline reader of tabs and pages, share target, offline edits). The extension is loaded into Chromium together with the PWA: a tab opened in the browser appears in the PWA; closing it in the browser removes it, closing its window keeps it (listed as not open here, reopening links it back); a tab added elsewhere is only listed (badge, popup) until opened; deleting it in the PWA closes it in the browser; the popup opens, deletes and restores tabs; a tab is saved offline from the popup only, navigating drops it; save to a group → snapshot → readable offline; a server snapshot is replaced by the extension's. RSS: add a feed (served by the test server), refresh, save an entry to the RSS group, dismiss with undo, OPML import. History: search and send to tabs (with `CAPSA_TEST_POSTGRES`).
 
 ## 12. Out of scope (v1)
 
