@@ -84,7 +84,7 @@ type page struct {
 	id    string
 	url   string
 	live  bool // an open tab, an item not deleted
-	asked bool // a tab: kept offline only when asked for (tab.recapture); items always are
+	asked bool // kept offline only when asked for (recapture): a tab, an item of an online-only group
 	touch func(now, rev int64, by string)
 }
 
@@ -97,13 +97,14 @@ func (s *Store) pageLocked(id string) (page, bool) {
 		return page{&t.Page, id, t.URL, t.Closed == 0, true, func(now, rev int64, by string) { t.Updated, t.Rev, t.By = now, rev, by }}, true
 	}
 	if it := s.items[id]; it != nil {
-		return page{&it.Page, id, it.URL, it.Deleted == 0, false, func(now, rev int64, by string) { it.Updated, it.Rev, it.By = now, rev, by }}, true
+		asked := s.groups[it.Group] != nil && s.groups[it.Group].OnlineOnly
+		return page{&it.Page, id, it.URL, it.Deleted == 0, asked, func(now, rev int64, by string) { it.Updated, it.Rev, it.By = now, rev, by }}, true
 	}
 	return page{}, false
 }
 
-// wants is the rule of needsSnapshot in model.js: a live item without a snapshot, a live tab saved offline
-// without one, or a capture asked for after the last snapshot.
+// wants is the rule of needsSnapshot in model.js: a live item of a group keeping its pages offline without a snapshot,
+// a live tab or item saved offline on request without one, or a capture asked for after the last snapshot.
 func (p page) wants() bool {
 	if !p.live {
 		return false

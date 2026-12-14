@@ -101,11 +101,12 @@ export function applyOps(state, ops, now = Date.now()) {
         if (g?.deleted) break;
         if (!g) {
           if (!name) break;
-          g = { id: op.id, name: '', deleted: 0, created: now, pos: maxPos(Object.values(s.groups)) + 1 };
+          g = { id: op.id, name: '', onlineOnly: false, deleted: 0, created: now, pos: maxPos(Object.values(s.groups)) + 1 };
         }
         g = s.groups[op.id] = { ...g };
         if (name) g.name = name;
         set(g, op, ['pos']);
+        if (op.onlineOnly != null) g.onlineOnly = Boolean(op.onlineOnly);
         g.updated = now;
         break;
       }
@@ -188,31 +189,39 @@ export function groupItems(state, groupId) {
   return Object.values(state.items).filter((i) => i.group === groupId && !i.deleted).sort(byPos);
 }
 
-// Every item gets a snapshot (an offline copy of its page); a tab only when saving it offline was asked for
-// (tab.recapture sets wantSnapshot; navigating elsewhere clears it).
+// Every item of a group that keeps its pages offline (the default) gets a snapshot (an offline copy of its page);
+// a tab, or an item of an online-only group, only when saving it offline was asked for (tab.recapture /
+// item.recapture set wantSnapshot; a tab navigating elsewhere clears it). The same rule as page.wants in
+// internal/store/devices.go.
 const live = (page) => !page.deleted && !page.closed;
 const isTab = (page) => page.group === undefined; // items always have a group
-
-// Whether a tab or an item needs a (new) snapshot: an item without one, a tab saved offline without one,
-// or a capture asked for after the last snapshot.
-export function needsSnapshot(page) {
-  if (!live(page)) return false;
-  if (!page.snapshot) return !isTab(page) || Boolean(page.wantSnapshot);
-  return (page.wantSnapshot || 0) > page.snapshot.captured;
-}
-
-// Whether the desktop extension should capture a tab or an item: it needs a snapshot, or it has only
-// the server's copy (fetched without the browser's logins and scripts).
-export function needsCapture(page) {
-  return needsSnapshot(page) || (live(page) && page.snapshot?.source === 'server');
-}
 
 // Whether a tab is saved offline (asked for, or it has a snapshot).
 export const savedOffline = (tab) => Boolean(tab.wantSnapshot || tab.snapshot);
 
-// Everything kept offline: the open tabs saved offline and the items.
+// Whether a tab or an item is kept offline: a tab saved offline, an item of a group keeping its pages offline,
+// an item of an online-only group saved offline on request.
+export function keptOffline(state, page) {
+  if (isTab(page)) return savedOffline(page);
+  return !state.groups[page.group]?.onlineOnly || Boolean(page.wantSnapshot);
+}
+
+// Whether a tab or an item needs a (new) snapshot: kept offline without one, or a capture asked for after the last snapshot.
+export function needsSnapshot(state, page) {
+  if (!live(page)) return false;
+  if (!page.snapshot) return keptOffline(state, page);
+  return (page.wantSnapshot || 0) > page.snapshot.captured;
+}
+
+// Whether the desktop extension should capture a tab or an item: it needs a snapshot, or it is kept offline
+// with only the server's copy (fetched without the browser's logins and scripts).
+export function needsCapture(state, page) {
+  return needsSnapshot(state, page) || (live(page) && keptOffline(state, page) && page.snapshot?.source === 'server');
+}
+
+// Everything kept offline: the open tabs saved offline and the live items kept offline.
 export function pages(state) {
-  return [...openTabs(state).filter(savedOffline), ...Object.values(state.items).filter((it) => !it.deleted)];
+  return [...openTabs(state).filter(savedOffline), ...Object.values(state.items).filter((it) => !it.deleted && keptOffline(state, it))];
 }
 
 export const ENTRY_STATES = ['new', 'added', 'dismissed'];

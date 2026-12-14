@@ -22,6 +22,8 @@ type Op struct {
 	Pos     *float64 `json:"pos"`
 	Group   *string  `json:"group"`
 	State   *string  `json:"state"`
+	// OnlineOnly (group.put): the group's pages are not kept offline by default.
+	OnlineOnly *bool `json:"onlineOnly"`
 }
 
 const (
@@ -273,6 +275,9 @@ func (a *applier) putGroup(op Op) bool {
 	}
 	if op.Pos != nil {
 		g.Pos = *op.Pos
+	}
+	if op.OnlineOnly != nil {
+		g.OnlineOnly = *op.OnlineOnly
 	}
 	g.Updated, g.Rev, g.By = a.now, a.rev, a.by
 	a.changed = true

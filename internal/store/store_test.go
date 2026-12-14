@@ -144,6 +144,47 @@ func TestGroupsAndItems(t *testing.T) {
 	}
 }
 
+func TestOnlineOnlyGroup(t *testing.T) {
+	s, _ := open(t, t.TempDir())
+	apply(t, s,
+		Op{Op: "group.put", ID: "g", Name: ptr("G"), OnlineOnly: ptr(true)},
+		Op{Op: "group.put", ID: "o", Name: ptr("O")},
+		Op{Op: "item.put", ID: "i1", Group: ptr("g"), URL: ptr("https://a.cz/")},
+		Op{Op: "item.put", ID: "i2", Group: ptr("g"), URL: ptr("https://b.cz/")},
+		Op{Op: "item.put", ID: "i3", Group: ptr("o"), URL: ptr("https://c.cz/")},
+	)
+	ids := func() []string {
+		var out []string
+		for _, r := range s.WantedSnapshots() {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	// pages of an online-only group get a snapshot only when saved offline on request
+	if !s.groups["g"].OnlineOnly || s.groups["o"].OnlineOnly {
+		t.Errorf("groups = %+v %+v", s.groups["g"], s.groups["o"])
+	}
+	if got := ids(); !slices.Equal(got, []string{"i3"}) {
+		t.Errorf("wanted = %v", got)
+	}
+	if _, err := s.SaveServerSnapshot("i1", "https://a.cz/", []byte("x")); err != ErrStale {
+		t.Errorf("item not saved offline: %v", err)
+	}
+	apply(t, s, Op{Op: "item.recapture", ID: "i1"})
+	if got := ids(); !slices.Equal(got, []string{"i1", "i3"}) {
+		t.Errorf("wanted after save offline = %v", got)
+	}
+	// a rename keeps the setting; turning it off keeps every page offline again
+	apply(t, s, Op{Op: "group.put", ID: "g", Name: ptr("Renamed")})
+	if !s.groups["g"].OnlineOnly {
+		t.Error("rename changed onlineOnly")
+	}
+	apply(t, s, Op{Op: "group.put", ID: "g", OnlineOnly: ptr(false)})
+	if got := ids(); !slices.Equal(got, []string{"i1", "i2", "i3"}) {
+		t.Errorf("wanted after offline again = %v", got)
+	}
+}
+
 func TestRSSGroup(t *testing.T) {
 	s, _ := open(t, t.TempDir())
 	apply(t, s,

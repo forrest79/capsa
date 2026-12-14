@@ -24,8 +24,8 @@ export const settingsView = {
   },
 
   async update(ctx) {
-    // every page in a group and every tab saved offline is downloaded for reading offline
-    this.offline.textContent = offlineText(ctx.offline.status(pages(ctx.view()))) + ' (pages in groups and tabs saved offline)';
+    // every page kept offline (in groups that keep them, saved offline on request) is downloaded for reading offline
+    this.offline.textContent = offlineText(ctx.offline.status(pages(ctx.view()))) + ' (pages kept offline in groups and tabs saved offline)';
     const pending = ctx.sync.outbox.length;
     let usage = '';
     try {

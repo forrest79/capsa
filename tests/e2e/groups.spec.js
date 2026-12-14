@@ -171,3 +171,49 @@ test('the server saves a copy of every page in a group without the extension', a
   await expect.poll(async () => (await desk.state()).items.find((i) => i.id === item).snapshot.captured).toBeGreaterThan(snapshot.captured);
   await web.close();
 });
+
+test('an online-only group keeps a page offline only when it is saved offline', async ({ page }) => {
+  const web = await pages();
+  const desk = await device();
+  const gid = unique('og');
+  const a = unique('oa');
+  const b = unique('ob');
+  await login(page, '#/groups');
+  await desk.ops(
+    { op: 'group.put', id: gid, name: `Online ${gid}` },
+    { op: 'item.put', id: a, group: gid, url: web.page(a), title: `Page ${a}` },
+    { op: 'item.put', id: b, group: gid, url: web.page(b), title: `Page ${b}` },
+  );
+  await page.goto(`/#/group/${gid}`);
+  await expect(main(page).getByText(/Offline: 2 of 2 on this device/)).toBeVisible();
+
+  // turning it off: no page is kept offline, the group list says so
+  await page.getByRole('button', { name: 'Group actions' }).click();
+  await page.getByRole('button', { name: 'Online only (do not keep pages offline)' }).click();
+  await expect(main(page).getByText('Online only: pages are kept offline only when saved offline')).toBeVisible();
+  await expect.poll(async () => (await desk.state()).groups.find((g) => g.id === gid).onlineOnly).toBe(true);
+  const cached = () => page.evaluate(async (ids) => (await (await caches.open('capsa-snapshots')).keys())
+    .map((r) => new URL(r.url).pathname.split('/').pop()).filter((id) => ids.includes(id)), [a, b]);
+  await expect.poll(cached).toEqual([]);
+  await page.goto('/#/groups');
+  await expect(main(page).getByRole('link', { name: new RegExp(`Online ${gid}`) })).toContainText('Online only');
+
+  // one page saved offline on request
+  await page.goto(`/#/group/${gid}`);
+  await page.getByRole('button', { name: `Actions for Page ${a}` }).click();
+  await page.getByRole('button', { name: 'Save offline' }).click();
+  await expect(page.getByText('The page will be saved offline.')).toBeVisible();
+  await expect.poll(async () => (await desk.state()).items.find((i) => i.id === a).wantSnapshot).toBeGreaterThan(0);
+  await expect(main(page).getByText(/Online only: .* · Offline: 1 of 1 on this device/)).toBeVisible();
+  await expect(main(page).locator(`li[data-id="${a}"]`)).toContainText('saved offline');
+  await expect(main(page).locator(`li[data-id="${b}"]`)).not.toContainText('offline');
+  await expect.poll(cached).toEqual([a]);
+
+  // and kept offline again, with undo
+  await page.getByRole('button', { name: 'Group actions' }).click();
+  await page.getByRole('button', { name: 'Keep pages offline' }).click();
+  await expect(main(page).getByText(/^Offline: 2 of 2 on this device/)).toBeVisible();
+  await page.getByRole('status').filter({ hasText: /^Pages are kept offlineUndo$/ }).getByRole('button', { name: 'Undo' }).click();
+  await expect(main(page).getByText(/^Online only: /)).toBeVisible();
+  await web.close();
+});

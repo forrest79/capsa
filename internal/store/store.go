@@ -47,18 +47,21 @@ type Window struct {
 
 // Group is a named, saved list of pages.
 type Group struct {
-	ID      string  `json:"id"`
-	Name    string  `json:"name"`
-	Pos     float64 `json:"pos"`
-	Deleted int64   `json:"deleted"`
-	Created int64   `json:"created"`
-	Updated int64   `json:"updated"`
-	Rev     int64   `json:"rev"`
-	By      string  `json:"by"`
+	ID   string  `json:"id"`
+	Name string  `json:"name"`
+	Pos  float64 `json:"pos"`
+	// OnlineOnly: its pages are not kept offline by default, only those saved offline on request (item.recapture).
+	OnlineOnly bool   `json:"onlineOnly"`
+	Deleted    int64  `json:"deleted"`
+	Created    int64  `json:"created"`
+	Updated    int64  `json:"updated"`
+	Rev        int64  `json:"rev"`
+	By         string `json:"by"`
 }
 
-// Page is the offline copy of a tab's or an item's page. Every item gets a snapshot; a tab only when saving it
-// offline was asked for (WantSnapshot set by tab.recapture; cleared when the tab navigates elsewhere).
+// Page is the offline copy of a tab's or an item's page. Every item of a group that keeps its pages offline
+// (the default) gets a snapshot; a tab, or an item of an online-only group, only when saving it offline was asked for
+// (WantSnapshot set by tab.recapture / item.recapture; cleared when a tab navigates elsewhere).
 type Page struct {
 	Snapshot     *Snapshot `json:"snapshot"`
 	WantSnapshot int64     `json:"wantSnapshot"` // a new capture is wanted when newer than Snapshot.Captured

@@ -49,7 +49,7 @@ async function render() {
     return;
   }
 
-  // the active tab: saved offline only on request (groups are always saved)
+  // the active tab: saved offline only on request (pages in groups are, unless the group is online only)
   const cur = summary.current;
   $('offline-section').hidden = !cur;
   if (cur) {
@@ -78,7 +78,8 @@ async function render() {
 
   $('groups').replaceChildren(...(summary.groups.length ? summary.groups.map((g) => h('li', {},
     h('span', { class: 'name', title: g.name }, g.name, h('span', { class: 'muted' }, ` · ${g.count}`,
-      g.count ? ` · ${g.captured}/${g.count} captured${g.failed ? `, ${g.failed} failed` : ''}` : '')),
+      g.onlineOnly ? ' · online only' : '',
+      g.kept ? ` · ${g.captured}/${g.kept} captured${g.failed ? `, ${g.failed} failed` : ''}` : '')),
     h('button', { title: 'Open the pages in this window', onclick: () => send({ type: 'openGroup', id: g.id }) }, 'Open'),
     h('button', { title: 'Open the pages in a new window', 'aria-label': `Open ${g.name} in a new window`, onclick: () => send({ type: 'openGroup', id: g.id, newWindow: true }) }, '⧉')))
     : [h('li', { class: 'muted' }, 'No groups yet.')]));
