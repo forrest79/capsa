@@ -1,8 +1,10 @@
-// RSS: new entries of the feeds (all, or one feed picked in the filter opened by its toolbar button; the heading counts them), refresh, save to the RSS group (or swipe left) /
+// RSS: new entries of the feeds (all, or one feed picked in the filter opened by its toolbar button; the heading counts them), refresh, save to the RSS group
+// (chosen in Settings, or at the first save; or swipe left) /
 // dismiss (or swipe right); recently handled entries at the bottom.
 
 import { formatDate, h, icon, swipeRow, toast } from '../dom.js';
-import { RSS_GROUP, RSS_GROUP_NAME, doneEntries, feedName, feeds, newEntries, uuid } from '../shared/model.js';
+import { doneEntries, feedName, feeds, newEntries, rssGroup, uuid } from '../shared/model.js';
+import { pickGroup } from './pick.js';
 
 let els = null;
 let refreshing = false;
@@ -80,7 +82,7 @@ function entryRow(ctx, state, e) {
         e.summary && h('span', { class: 'summary' }, e.summary)),
       e.image && preview(e.image)),
     h('div', { class: 'entry-actions' },
-      h('button', { 'aria-label': `Save ${title} to the RSS group`, onclick: () => save(ctx, e) }, icon('save'), 'Save'),
+      h('button', { 'aria-label': `Save ${title} to ${rssGroup(state)?.name || 'a group'}`, onclick: () => save(ctx, e) }, icon('save'), 'Save'),
       h('button', { 'aria-label': `Dismiss ${title}`, onclick: () => dismiss(ctx, [e]) }, icon('close'), 'Dismiss')));
   swipeRow(row, {
     left: { label: 'Save', kind: 'accent', run: () => save(ctx, e) },
@@ -108,12 +110,18 @@ function doneRow(ctx, state, e) {
 
 const stateOps = (entries, state) => entries.map((e) => ({ op: 'entry.state', id: e.id, state }));
 
-// Saves the entry's page to the built-in RSS group (created by the first save).
+// Saves the entry's page to the RSS group; without one, the group picked now becomes it.
 async function save(ctx, e) {
+  let group = rssGroup(ctx.view())?.id;
+  if (!group) {
+    const picked = await pickGroup(ctx, { title: 'Save RSS entries to group' });
+    if (!picked) return;
+    group = picked.group;
+    await ctx.enqueue({ op: 'group.put', id: group, rss: true });
+  }
   const id = uuid();
-  await ctx.enqueue({ op: 'group.put', id: RSS_GROUP, name: RSS_GROUP_NAME },
-    { op: 'item.put', id, group: RSS_GROUP, url: e.url, title: e.title }, ...stateOps([e], 'added'));
-  toast(`Saved to ${RSS_GROUP_NAME}`, { detail: e.title || e.url, action: { label: 'Undo', run: () => ctx.enqueue({ op: 'item.delete', id }, ...stateOps([e], 'new')) } });
+  await ctx.enqueue({ op: 'item.put', id, group, url: e.url, title: e.title }, ...stateOps([e], 'added'));
+  toast(`Saved to ${ctx.view().groups[group]?.name}`, { detail: e.title || e.url, action: { label: 'Undo', run: () => ctx.enqueue({ op: 'item.delete', id }, ...stateOps([e], 'new')) } });
 }
 
 async function dismiss(ctx, entries) {

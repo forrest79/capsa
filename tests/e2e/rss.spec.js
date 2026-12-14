@@ -20,8 +20,12 @@ test('switching between Bookmarks and RSS changes the navigation', async ({ page
   await expect(nav(page).getByRole('link', { name: 'Groups' })).toBeVisible();
 });
 
-test('add a feed, refresh, save entries to the RSS group, dismiss with undo', async ({ page }) => {
+test('add a feed, refresh, save entries to the RSS group (picked at the first save, changed in Settings), dismiss with undo', async ({ page }) => {
   const desk = await device();
+  // no RSS group chosen yet
+  const rss = (await desk.state()).groups.filter((g) => g.rss && !g.deleted);
+  if (rss.length) await desk.ops(...rss.map((g) => ({ op: 'group.put', id: g.id, rss: false })));
+  const group = unique('Reading');
   const name = unique('feed');
   const items = [1, 2, 3, 4].map((i) => ({ title: `Entry ${i} ${name}`, link: web.page(`${name}-${i}`) }));
   const url = web.feed(name, items.slice(0, 3));
@@ -57,19 +61,26 @@ test('add a feed, refresh, save entries to the RSS group, dismiss with undo', as
 
   // only Save and Dismiss, no adding to tabs
   await expect(entries.getByRole('button', { name: /to tabs$/ })).toHaveCount(0);
-  await page.getByRole('button', { name: `Save Entry 1 ${name} to the RSS group` }).click();
+  // the first save asks for the group (here a new one), which becomes the RSS group
+  await page.getByRole('button', { name: `Save Entry 1 ${name} to a group` }).click();
+  const picker = page.getByRole('dialog');
+  await expect(picker.getByRole('heading', { name: 'Save RSS entries to group' })).toBeVisible();
+  await picker.getByLabel('New group name').fill(group);
+  await picker.getByRole('button', { name: 'Create' }).click();
   await expect(entries.getByRole('listitem')).toHaveCount(2);
   // the toast names what Undo would bring back
-  await expect(page.locator('.toast', { hasText: `Saved to RSS • Entry 1 ${name}` })).toBeVisible();
+  await expect(page.locator('.toast', { hasText: `Saved to ${group} • Entry 1 ${name}` })).toBeVisible();
   await expect.poll(async () => (await desk.state()).entries.find((e) => e.url === items[0].link).state).toBe('added');
 
-  // save: to the RSS group at once, no group to pick
-  await page.getByRole('button', { name: `Save Entry 2 ${name} to the RSS group` }).click();
+  // next saves: to the RSS group at once, no group to pick
+  await page.getByRole('button', { name: `Save Entry 2 ${name} to ${group}` }).click();
   await expect(entries.getByRole('listitem')).toHaveCount(1);
+  let groupId;
   await expect.poll(async () => {
     const st = await desk.state();
-    return st.groups.some((g) => g.id === 'rss' && g.name === 'RSS' && !g.deleted) && st.items.some((i) => i.group === 'rss' && i.url === items[1].link && !i.deleted);
-  }).toBe(true);
+    groupId = st.groups.find((g) => g.name === group && g.rss && !g.deleted)?.id;
+    return st.items.filter((i) => i.group === groupId && !i.deleted).map((i) => i.url);
+  }).toEqual([items[0].link, items[1].link]);
 
   // dismiss and undo
   await page.getByRole('button', { name: `Dismiss Entry 3 ${name}` }).click();
@@ -90,15 +101,28 @@ test('add a feed, refresh, save entries to the RSS group, dismiss with undo', as
   await page.getByRole('button', { name: `Mark Entry 4 ${name} as new` }).click();
   await expect(entries.getByRole('listitem')).toHaveCount(1);
 
-  // the RSS group holds the saved page; it can be neither renamed nor deleted
-  await page.goto('/#/group/rss');
-  await expect(main(page).getByRole('heading', { name: 'RSS' })).toBeVisible();
-  await expect(main(page).getByRole('list', { name: 'RSS' })).toContainText(`Entry 2 ${name}`);
+  // the RSS group is an ordinary group, it can be renamed and deleted
+  await page.goto(`/#/group/${groupId}`);
+  await expect(main(page).getByRole('list', { name: group })).toContainText(`Entry 2 ${name}`);
   await main(page).getByRole('button', { name: 'Group actions' }).click();
   const menu = page.getByRole('dialog');
-  await expect(menu.getByRole('button', { name: 'Open all as tabs' })).toBeVisible();
-  await expect(menu.getByRole('button', { name: 'Rename' })).toHaveCount(0);
-  await expect(menu.getByRole('button', { name: 'Delete group' })).toHaveCount(0);
+  await expect(menu.getByRole('button', { name: 'Rename' })).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Delete group' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Settings: another group, or none (picked at the next save)
+  const other = unique('Later');
+  await desk.ops({ op: 'group.put', id: unique('g'), name: other });
+  await page.goto('/#/settings');
+  const select = main(page).getByLabel('Save entries to group');
+  await expect(select).toHaveValue(groupId);
+  await select.selectOption({ label: other });
+  await expect.poll(async () => (await desk.state()).groups.filter((g) => g.rss && !g.deleted).map((g) => g.name)).toEqual([other]);
+  await page.goto('/#/rss');
+  await expect(page.getByRole('button', { name: `Save Entry 4 ${name} to ${other}` })).toBeVisible();
+  await page.goto('/#/settings');
+  await select.selectOption({ label: 'Choose when saving' });
+  await expect.poll(async () => (await desk.state()).groups.some((g) => g.rss && !g.deleted)).toBe(false);
 });
 
 test('the feed filter wraps on desktop, stays one swipeable row on touch', async ({ page, browser }) => {
@@ -128,7 +152,8 @@ test('entries show preview images; swipe left saves to the RSS group, swipe righ
   items[0].image = web.image;
   items[1].title += ' with a title long enough to wrap'.repeat(8);
   const feed = unique('feed');
-  await desk.ops({ op: 'feed.put', id: feed, url: web.feed(name, items) });
+  const group = unique('g');
+  await desk.ops({ op: 'feed.put', id: feed, url: web.feed(name, items) }, { op: 'group.put', id: group, name: 'Swiped', rss: true });
   await login(page, `#/rss/${feed}`);
   await page.getByRole('button', { name: 'Refresh' }).click();
   const rows = main(page).getByRole('list', { name: 'New entries' }).getByRole('listitem');
@@ -157,8 +182,8 @@ test('entries show preview images; swipe left saves to the RSS group, swipe righ
   // swipe left: saved to the RSS group
   await swipe(row(0), -0.6);
   await expect(main(page).getByText('No new entries.')).toBeVisible();
-  await expect(page.locator('.toast', { hasText: 'Saved to RSS' })).toBeVisible();
-  await expect.poll(async () => (await desk.state()).items.some((i) => i.group === 'rss' && i.url === items[0].link && !i.deleted)).toBe(true);
+  await expect(page.locator('.toast', { hasText: 'Saved to Swiped' })).toBeVisible();
+  await expect.poll(async () => (await desk.state()).items.some((i) => i.group === group && i.url === items[0].link && !i.deleted)).toBe(true);
 });
 
 test('Refresh is enabled once online when the app opens on RSS', async ({ page }) => {

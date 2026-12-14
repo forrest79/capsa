@@ -24,6 +24,8 @@ type Op struct {
 	State   *string  `json:"state"`
 	// OnlineOnly (group.put): the group's pages are not kept offline by default.
 	OnlineOnly *bool `json:"onlineOnly"`
+	// RSS (group.put): the group RSS entries are saved to; true clears it on every other group.
+	RSS *bool `json:"rss"`
 }
 
 const (
@@ -34,13 +36,6 @@ const (
 )
 
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-
-// The built-in group of pages saved from RSS entries: created by its first group.put (any name),
-// always named RSSGroupName, never deleted.
-const (
-	RSSGroup     = "rss"
-	RSSGroupName = "RSS"
-)
 
 // Apply applies the operations of one device in order and saves the state.
 // Invalid operations (unknown op, bad id or URL, missing record) are skipped and counted, so a client
@@ -133,7 +128,7 @@ func (a *applier) apply(op Op) bool {
 		return a.putGroup(op)
 	case "group.delete":
 		g := a.s.groups[op.ID]
-		if g == nil || g.ID == RSSGroup {
+		if g == nil {
 			return false
 		}
 		if g.Deleted == 0 {
@@ -252,10 +247,6 @@ func (a *applier) nextTabPos() float64 {
 }
 
 func (a *applier) putGroup(op Op) bool {
-	if op.ID == RSSGroup {
-		name := RSSGroupName
-		op.Name = &name // the RSS group cannot be renamed
-	}
 	g := a.s.groups[op.ID]
 	if g == nil {
 		if op.Name == nil || strings.TrimSpace(*op.Name) == "" {
@@ -278,6 +269,14 @@ func (a *applier) putGroup(op Op) bool {
 	}
 	if op.OnlineOnly != nil {
 		g.OnlineOnly = *op.OnlineOnly
+	}
+	if op.RSS != nil {
+		g.RSS = *op.RSS
+		for _, other := range a.s.groups {
+			if g.RSS && other != g && other.RSS { // only one group is the RSS group
+				other.RSS, other.Updated, other.Rev, other.By = false, a.now, a.rev, a.by
+			}
+		}
 	}
 	g.Updated, g.Rev, g.By = a.now, a.rev, a.by
 	a.changed = true

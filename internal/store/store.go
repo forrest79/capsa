@@ -51,12 +51,14 @@ type Group struct {
 	Name string  `json:"name"`
 	Pos  float64 `json:"pos"`
 	// OnlineOnly: its pages are not kept offline by default, only those saved offline on request (item.recapture).
-	OnlineOnly bool   `json:"onlineOnly"`
-	Deleted    int64  `json:"deleted"`
-	Created    int64  `json:"created"`
-	Updated    int64  `json:"updated"`
-	Rev        int64  `json:"rev"`
-	By         string `json:"by"`
+	OnlineOnly bool `json:"onlineOnly"`
+	// RSS: pages saved from RSS entries go to this group (at most one group; chosen in the web app's settings).
+	RSS     bool   `json:"rss"`
+	Deleted int64  `json:"deleted"`
+	Created int64  `json:"created"`
+	Updated int64  `json:"updated"`
+	Rev     int64  `json:"rev"`
+	By      string `json:"by"`
 }
 
 // Page is the offline copy of a tab's or an item's page. Every item of a group that keeps its pages offline

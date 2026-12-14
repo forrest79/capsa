@@ -41,7 +41,7 @@ const browserTabs = (sw) => sw.evaluate(async () => (await chrome.tabs.query({})
 const urls = async (sw) => (await browserTabs(sw)).map((t) => t.url);
 
 // Tests share the server: every test starts with an empty session (a new browser would list all its tabs)
-// and no groups nor pages (the extension would capture them; the RSS group cannot be deleted, only emptied).
+// and no groups nor pages (the extension would capture them).
 async function emptySession() {
   const desk = await device('Phone');
   const st = await desk.state();

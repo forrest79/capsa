@@ -188,18 +188,23 @@ func TestOnlineOnlyGroup(t *testing.T) {
 func TestRSSGroup(t *testing.T) {
 	s, _ := open(t, t.TempDir())
 	apply(t, s,
-		Op{Op: "group.put", ID: RSSGroup},
-		Op{Op: "item.put", ID: "i", Group: ptr(RSSGroup), URL: ptr("https://a.cz/")},
-		Op{Op: "group.put", ID: RSSGroup, Name: ptr("Renamed"), Pos: ptr(5.0)},
+		Op{Op: "group.put", ID: "a", Name: ptr("A"), RSS: ptr(true)},
+		Op{Op: "group.put", ID: "b", Name: ptr("B")},
 	)
-	if g := s.groups[RSSGroup]; g == nil || g.Name != RSSGroupName || g.Pos != 5 {
-		t.Errorf("rss group = %+v", g)
+	if !s.groups["a"].RSS || s.groups["b"].RSS {
+		t.Errorf("rss = %v %v", s.groups["a"].RSS, s.groups["b"].RSS)
 	}
-	if _, skipped, _ := s.Apply("d", []Op{{Op: "group.delete", ID: RSSGroup}}); skipped != 1 {
-		t.Error("deleting the RSS group must be skipped")
+	rev := apply(t, s, Op{Op: "group.put", ID: "b", RSS: ptr(true)}) // only one group is the RSS group
+	if a, b := s.groups["a"], s.groups["b"]; a.RSS || !b.RSS || a.Rev != rev || b.Name != "B" {
+		t.Errorf("rss moved: %+v %+v", a, b)
 	}
-	if s.groups[RSSGroup].Deleted != 0 || s.items["i"].Deleted != 0 {
-		t.Errorf("rss group deleted: %+v %+v", s.groups[RSSGroup], s.items["i"])
+	apply(t, s, Op{Op: "group.put", ID: "b", RSS: ptr(false)})
+	if s.groups["a"].RSS || s.groups["b"].RSS {
+		t.Error("rss not cleared")
+	}
+	apply(t, s, Op{Op: "group.put", ID: "a", RSS: ptr(true)}, Op{Op: "group.delete", ID: "a"}) // an ordinary group
+	if s.groups["a"].Deleted == 0 {
+		t.Error("the RSS group must be deletable")
 	}
 }
 

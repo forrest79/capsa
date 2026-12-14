@@ -1,7 +1,7 @@
-// Settings: devices (revoke), theme, OPML import, offline copies and storage on this device, logout.
+// Settings: devices (revoke), theme, RSS (the group entries are saved to, OPML import), offline copies and storage on this device, logout.
 
 import { confirm, formatSize, h, toast } from '../dom.js';
-import { feeds, pages, uuid } from '../shared/model.js';
+import { feeds, groups, pages, rssGroup, uuid } from '../shared/model.js';
 import { opmlFeeds } from '../opml.js';
 import { offlineText } from './group.js';
 import { refresh } from './rss.js';
@@ -11,11 +11,13 @@ export const settingsView = {
     this.devices = h('div', {}, h('p', { class: 'muted' }, 'Loading…'));
     this.offline = h('p', { class: 'muted' });
     this.storage = h('p', { class: 'muted' });
+    this.rssGroup = h('select', { onchange: () => setRssGroup(ctx, this.rssGroup.value) });
     main.append(
       h('div', { class: 'toolbar' }, h('h2', {}, 'Settings')),
       h('section', { class: 'card' }, h('h3', {}, 'Devices'), this.devices),
       h('section', { class: 'card' }, h('h3', {}, 'Appearance'), themeButtons()),
-      h('section', { class: 'card' }, h('h3', {}, 'RSS'), opmlButton(ctx)),
+      h('section', { class: 'card' }, h('h3', {}, 'RSS'),
+        h('label', { class: 'field' }, 'Save entries to group', this.rssGroup), opmlButton(ctx)),
       h('section', { class: 'card' }, h('h3', {}, 'This device'), this.offline, this.storage,
         h('button', { onclick: async () => { if (await confirm('Log out', 'Log out and remove the data stored on this device?', 'Log out')) ctx.logout(); } }, 'Log out')),
       h('p', { class: 'muted' }, 'Version ', document.querySelector('meta[name="app-version"]')?.content || ''));
@@ -24,6 +26,10 @@ export const settingsView = {
   },
 
   async update(ctx) {
+    const current = rssGroup(ctx.view());
+    this.rssGroup.replaceChildren(h('option', { value: '' }, 'Choose when saving'),
+      ...groups(ctx.view()).map((g) => h('option', { value: g.id }, g.name)));
+    this.rssGroup.value = current?.id || '';
     // every page kept offline (in groups that keep them, saved offline on request) is downloaded for reading offline
     this.offline.textContent = offlineText(ctx.offline.status(pages(ctx.view()))) + ' (pages kept offline in groups and tabs saved offline)';
     const pending = ctx.sync.outbox.length;
@@ -57,6 +63,13 @@ export const settingsView = {
       } }, 'Revoke')))));
   },
 };
+
+// Saves RSS entries to the group (none: the group is chosen at the next save).
+function setRssGroup(ctx, id) {
+  const current = rssGroup(ctx.view());
+  if (id) ctx.enqueue({ op: 'group.put', id, rss: true });
+  else if (current) ctx.enqueue({ op: 'group.put', id: current.id, rss: false });
+}
 
 // Imports the feeds of an OPML file from another reader.
 function opmlButton(ctx) {

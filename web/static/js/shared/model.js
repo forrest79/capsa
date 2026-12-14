@@ -7,11 +7,6 @@
 
 export const emptyState = () => ({ rev: 0, tabs: {}, windows: {}, groups: {}, items: {}, feeds: {}, entries: {} });
 
-// The built-in group of pages saved from RSS entries (internal/store/ops.go RSSGroup): created by its first
-// group.put (any name), always named RSS_GROUP_NAME, never deleted.
-export const RSS_GROUP = 'rss';
-export const RSS_GROUP_NAME = 'RSS';
-
 const KINDS = ['tabs', 'windows', 'groups', 'items', 'feeds', 'entries'];
 
 // A copy of the state whose record maps can be changed.
@@ -95,24 +90,29 @@ export function applyOps(state, ops, now = Date.now()) {
         set(s.windows[op.id], op, ['pos']);
         break;
       case 'group.put': {
-        // the RSS group cannot be renamed
-        const name = op.id === RSS_GROUP ? RSS_GROUP_NAME : op.name != null ? text(op.name, MAX_NAME) : '';
+        const name = op.name != null ? text(op.name, MAX_NAME) : '';
         let g = s.groups[op.id];
         if (g?.deleted) break;
         if (!g) {
           if (!name) break;
-          g = { id: op.id, name: '', onlineOnly: false, deleted: 0, created: now, pos: maxPos(Object.values(s.groups)) + 1 };
+          g = { id: op.id, name: '', onlineOnly: false, rss: false, deleted: 0, created: now, pos: maxPos(Object.values(s.groups)) + 1 };
         }
         g = s.groups[op.id] = { ...g };
         if (name) g.name = name;
         set(g, op, ['pos']);
         if (op.onlineOnly != null) g.onlineOnly = Boolean(op.onlineOnly);
+        if (op.rss != null) {
+          g.rss = Boolean(op.rss);
+          for (const other of Object.values(s.groups)) { // only one group is the RSS group
+            if (g.rss && other.id !== g.id && other.rss) s.groups[other.id] = { ...other, rss: false, updated: now };
+          }
+        }
         g.updated = now;
         break;
       }
       case 'group.delete': {
         const g = s.groups[op.id];
-        if (!g || g.deleted || op.id === RSS_GROUP) break;
+        if (!g || g.deleted) break;
         s.groups[op.id] = { ...g, deleted: now, updated: now };
         for (const it of Object.values(s.items)) {
           if (it.group === op.id && !it.deleted) s.items[it.id] = { ...it, deleted: now, updated: now };
@@ -183,6 +183,11 @@ export function recentlyClosed(state, limit = 100) {
 
 export function groups(state) {
   return Object.values(state.groups).filter((g) => !g.deleted).sort(byPos);
+}
+
+// The group RSS entries are saved to (group.put rss), or null when none is chosen.
+export function rssGroup(state) {
+  return groups(state).find((g) => g.rss) || null;
 }
 
 export function groupItems(state, groupId) {
