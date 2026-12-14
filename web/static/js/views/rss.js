@@ -1,8 +1,7 @@
 // RSS: new entries of the feeds (all, or one feed picked in the filter opened by its toolbar button; the heading counts them), refresh, save to the RSS group
-// (chosen in Settings, or at the first save; or swipe left) /
-// dismiss (or swipe right); recently handled entries at the bottom.
+// (chosen in Settings, or at the first save) / dismiss; recently handled entries at the bottom.
 
-import { formatDate, h, icon, swipeRow, toast } from '../dom.js';
+import { formatDate, h, icon, toast } from '../dom.js';
 import { doneEntries, feedName, feeds, newEntries, rssGroup, uuid } from '../shared/model.js';
 import { pickGroup } from './pick.js';
 
@@ -74,7 +73,7 @@ function chip(href, label, n, active) {
 function entryRow(ctx, state, e) {
   const title = e.title || e.url;
   const feed = state.feeds[e.feed];
-  const row = h('li', { class: 'row entry', 'data-id': e.id },
+  return h('li', { class: 'row entry', 'data-id': e.id },
     h('a', { class: 'main', href: e.url, target: '_blank', rel: 'noopener' },
       h('span', { class: 'text' },
         h('span', { class: 'title' }, title),
@@ -84,11 +83,6 @@ function entryRow(ctx, state, e) {
     h('div', { class: 'entry-actions' },
       h('button', { 'aria-label': `Save ${title} to ${rssGroup(state)?.name || 'a group'}`, onclick: () => save(ctx, e) }, icon('save'), 'Save'),
       h('button', { 'aria-label': `Dismiss ${title}`, onclick: () => dismiss(ctx, [e]) }, icon('close'), 'Dismiss')));
-  swipeRow(row, {
-    left: { label: 'Save', kind: 'accent', run: () => save(ctx, e) },
-    right: { label: 'Dismiss', kind: 'danger', run: () => dismiss(ctx, [e]) },
-  });
-  return row;
 }
 
 // The entry's preview image, removed when it does not load (offline, or gone).

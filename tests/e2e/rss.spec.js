@@ -145,7 +145,7 @@ test('the feed filter wraps on desktop, stays one swipeable row on touch', async
   await touch.close();
 });
 
-test('entries show preview images; swipe left saves to the RSS group, swipe right dismisses', async ({ page }) => {
+test('entries show preview images; Save saves to the RSS group, Dismiss dismisses, a swipe does nothing', async ({ page }) => {
   const desk = await device();
   const name = unique('swipe');
   const items = [1, 2].map((i) => ({ title: `Swiped ${i} ${name}`, link: web.page(`${name}-${i}`) }));
@@ -165,12 +165,13 @@ test('entries show preview images; swipe left saves to the RSS group, swipe righ
   // every entry is as tall, with or without an image, a short or a long title
   expect(new Set(await rows.evaluateAll((all) => all.map((r) => r.clientHeight))).size).toBe(1);
 
-  // a short swipe does nothing
-  await swipe(row(1), 0.2);
+  // a swipe either way does nothing
+  await swipe(row(1), 0.6);
+  await swipe(row(1), -0.6);
   await expect(rows).toHaveCount(2);
 
-  // swipe right: dismissed, with undo
-  await swipe(row(1), 0.6);
+  // Dismiss: dismissed, with undo
+  await row(1).getByRole('button', { name: `Dismiss ${items[1].title}` }).click();
   await expect(rows).toHaveCount(1);
   await expect.poll(async () => (await desk.state()).entries.find((e) => e.url === items[1].link).state).toBe('dismissed');
   const dismissed = page.locator('.toast', { hasText: `Dismissed • ${items[1].title}` });
@@ -179,8 +180,8 @@ test('entries show preview images; swipe left saves to the RSS group, swipe righ
   await expect(dismissed.getByRole('button', { name: 'Undo' })).toBeVisible();
   expect(await dismissed.locator('.text').evaluate((el) => el.scrollWidth > el.clientWidth && el.clientHeight < 2 * parseFloat(getComputedStyle(el).fontSize))).toBe(true);
 
-  // swipe left: saved to the RSS group
-  await swipe(row(0), -0.6);
+  // Save: saved to the RSS group
+  await row(0).getByRole('button', { name: /^Save / }).click();
   await expect(main(page).getByText('No new entries.')).toBeVisible();
   await expect(page.locator('.toast', { hasText: 'Saved to Swiped' })).toBeVisible();
   await expect.poll(async () => (await desk.state()).items.some((i) => i.group === group && i.url === items[0].link && !i.deleted)).toBe(true);
