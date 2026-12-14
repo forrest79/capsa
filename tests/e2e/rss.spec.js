@@ -14,8 +14,11 @@ test('switching between Bookmarks and RSS changes the navigation', async ({ page
   await page.getByRole('navigation', { name: 'Areas' }).getByRole('link', { name: 'RSS' }).click();
   await expect(nav(page).getByRole('link', { name: 'Feeds' })).toBeVisible();
   await expect(nav(page).getByRole('link', { name: 'Tabs' })).toBeHidden();
-  await nav(page).getByRole('link', { name: 'Settings' }).click();
-  await expect(nav(page).getByRole('link', { name: 'Feeds' })).toBeVisible(); // Settings keeps the area
+  await page.getByRole('banner').getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  await expect(nav(page).getByRole('link', { name: 'Feeds' })).toBeVisible(); // Settings, common to both areas, keeps the navigation
+  await expect(page.getByRole('navigation', { name: 'Areas' }).locator('a.active')).toHaveCount(0);
+  await expect(nav(page).getByRole('link', { name: 'Settings' })).toHaveCount(0);
   await page.getByRole('navigation', { name: 'Areas' }).getByRole('link', { name: 'Bookmarks' }).click();
   await expect(nav(page).getByRole('link', { name: 'Groups' })).toBeVisible();
 });

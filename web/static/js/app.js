@@ -30,7 +30,7 @@ const ctx = {
 
 let current = null; // {view, key}
 let online = false; // last rendered connection state
-let area = 'bookmarks'; // 'bookmarks' or 'rss': the bottom navigation shown (Settings keeps the current one)
+let area = 'bookmarks'; // 'bookmarks' or 'rss': the bottom navigation shown (Settings, common to both, keeps the current one)
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
@@ -63,6 +63,7 @@ async function start() {
   document.getElementById('login').hidden = true;
   document.getElementById('nav').hidden = false;
   document.getElementById('areas').hidden = false;
+  document.getElementById('settings').hidden = false;
   document.querySelector('.brand').hidden = true;
   ctx.offline = await new OfflineSnapshots(() => render()).load();
   const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws`;
@@ -125,9 +126,11 @@ function render() {
     a.classList.toggle('active', a.dataset.section === section);
     a.hidden = Boolean(a.dataset.area) && a.dataset.area !== area || Boolean(a.dataset.feature) && !ctx.features[a.dataset.feature];
   }
-  for (const a of document.querySelectorAll('#areas a')) {
-    a.classList.toggle('active', a.dataset.area === area);
-    if (a.dataset.area === area) a.setAttribute('aria-current', 'page');
+  const settings = section === 'settings'; // the top bar gear, common to both areas: no area is underlined
+  for (const a of document.querySelectorAll('#areas a, #settings')) {
+    const active = a.id === 'settings' ? settings : !settings && a.dataset.area === area;
+    a.classList.toggle('active', active);
+    if (active) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
   if (current?.key !== r.key) {
@@ -146,6 +149,7 @@ const hidePassword = passwordReveal(document.getElementById('login-form'));
 function showLogin() {
   document.getElementById('nav').hidden = true;
   document.getElementById('areas').hidden = true;
+  document.getElementById('settings').hidden = true;
   main.replaceChildren();
   const section = document.getElementById('login');
   const form = document.getElementById('login-form');
