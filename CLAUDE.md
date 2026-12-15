@@ -36,6 +36,7 @@ and a Chrome MV3 extension (desktop tab mirroring, snapshots). Specification: `S
 ## Rules
 
 - Operation semantics must stay the same in `internal/store/ops.go` and `web/static/js/shared/model.js`.
+- Raise `version` in `extension/manifest.json` with every change of the extension (Chrome shows it, so an outdated build is visible).
 - Closing a single tab in the browser removes it from the server; closing a window or quitting the browser must never remove tabs.
 - Clean, simple code; stdlib first. Dependencies: Go `golang.org/x/crypto`, `golang.org/x/net` (+ `golang.org/x/text` for its charset conversion), `github.com/lib/pq` (history archive only); JS: none at runtime (Playwright for tests).
 - Every function covered by unit/integration tests, every user scenario by Playwright.
