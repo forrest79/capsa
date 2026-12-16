@@ -21,6 +21,8 @@ const ctx = {
   sync: null,
   storage: null,
   features: {}, // {history}: what the server offers (from /api/status, remembered for offline starts)
+  devices: {}, // device id → name, for the tab sections (from /api/devices, remembered for offline starts)
+  knowDevices,
   offline: null,
   view: () => ctx.sync.view(),
   enqueue: (...ops) => ctx.sync.enqueue(...ops),
@@ -49,6 +51,7 @@ async function boot() {
     // Offline with a stored state: start from it.
   }
   await loadFeatures(status);
+  ctx.devices = (await ctx.storage.get('devices')) || {};
   await start();
   if (status) checkVersion(status.version);
 }
@@ -57,6 +60,23 @@ async function boot() {
 async function loadFeatures(status) {
   if (status) await ctx.storage.set('features', { history: Boolean(status.history) });
   ctx.features = (await ctx.storage.get('features')) || {};
+}
+
+// Fetches the device names again when a device among ids is not known yet (once per unknown id: a revoked device
+// never comes back), then renders.
+const askedDevices = new Set();
+async function knowDevices(ids) {
+  const unknown = ids.filter((id) => id && !(id in ctx.devices) && !askedDevices.has(id));
+  if (!unknown.length) return;
+  unknown.forEach((id) => askedDevices.add(id));
+  try {
+    const list = await client.request('GET', '/api/devices');
+    ctx.devices = Object.fromEntries(list.map((d) => [d.id, d.name]));
+    await ctx.storage.set('devices', ctx.devices);
+    render();
+  } catch {
+    unknown.forEach((id) => askedDevices.delete(id)); // offline: ask again at the next render
+  }
 }
 
 async function start() {

@@ -1,16 +1,22 @@
 import { expect, test } from '@playwright/test';
 import { controlled, device, login, main, pages, swipe, unique } from './helpers.js';
 
-test('tabs from the desktop appear by window and live', async ({ page }) => {
-  const desk = await device();
-  const win = unique('w');
-  const a = unique('a');
+test('tabs from the desktop appear by device and live', async ({ page }) => {
+  const name = unique('Desktop');
+  const desk = await device(name);
+  const [win, win2] = [unique('w'), unique('w')];
+  const [a, a2] = [unique('a'), unique('a')];
   await desk.ops(
-    { op: 'window.put', id: win, name: `Win ${win}` },
+    { op: 'window.put', id: win },
+    { op: 'window.put', id: win2 },
     { op: 'tab.put', id: a, url: `https://${a}.example/`, title: `Title ${a}`, win },
+    { op: 'tab.put', id: a2, url: `https://${a2}.example/`, title: `Title ${a2}`, win: win2 },
   );
   await login(page);
-  const section = main(page).getByRole('list', { name: `Win ${win}` });
+  // both windows of the device in one section named by the device
+  const section = main(page).getByRole('list', { name });
+  await expect(section.getByRole('link', { name: new RegExp(`Title ${a2}`) })).toBeVisible();
+  await expect(main(page).getByRole('list', { name })).toHaveCount(1);
   await expect(section.getByRole('link', { name: new RegExp(`Title ${a}`) })).toBeVisible();
   await expect(section.getByRole('link', { name: new RegExp(`Title ${a}`) })).toHaveAttribute('href', `https://${a}.example/`);
 

@@ -1,4 +1,4 @@
-// The synchronized open tabs: sections per desktop window, filter, close (swipe or ×, with undo),
+// The synchronized open tabs: sections per desktop device, filter, close (swipe or ×, with undo),
 // save offline on request (⋮, then 📄 reads the copy), select mode (close / save to group), add a URL, recently removed.
 
 import { choose, favicon, h, openUrl, prompt, swipeRow, toast } from '../dom.js';
@@ -28,7 +28,8 @@ export const tabsView = {
     const state = ctx.view();
     const q = filter.trim().toLowerCase();
     const match = (t) => !q || t.title.toLowerCase().includes(q) || t.url.toLowerCase().includes(q);
-    const sections = tabSections(state).map((s) => ({ ...s, tabs: s.tabs.filter(match) })).filter((s) => s.tabs.length);
+    ctx.knowDevices(Object.values(state.windows).map((w) => w.by));
+    const sections = tabSections(state, ctx.devices).map((s) => ({ ...s, tabs: s.tabs.filter(match) })).filter((s) => s.tabs.length);
     for (const id of selected) if (!state.tabs[id] || state.tabs[id].closed) selected.delete(id);
 
     const closed = recentlyClosed(state).filter(match);

@@ -166,14 +166,18 @@ export function openTabs(state) {
   return Object.values(state.tabs).filter((t) => !t.closed).sort(byPos);
 }
 
-// Open tabs in sections: tabs from the phone (no known window) first, then windows by position.
-// Returns [{id, name, tabs}]; windows without tabs are left out.
-export function tabSections(state) {
-  const sections = new Map();
-  const windows = Object.values(state.windows).sort(byPos);
-  sections.set('', { id: '', name: 'From phone', tabs: [] });
-  windows.forEach((w, i) => sections.set(w.id, { id: w.id, name: w.name || `Window ${i + 1}`, tabs: [] }));
-  for (const t of openTabs(state)) (sections.get(t.win) || sections.get('')).tabs.push(t);
+// Open tabs in sections: tabs from the phone (no known window) first, then one section per desktop device (the device
+// that created the tab's window, named by devices: device id → name, else "Desktop"), in the order of its first window.
+// Returns [{id, name, tabs}]; devices without tabs are left out.
+export function tabSections(state, devices = {}) {
+  const sections = new Map([['', { id: '', name: 'From phone', tabs: [] }]]);
+  const deviceOf = new Map(); // window id → section key
+  for (const w of Object.values(state.windows).sort(byPos)) {
+    const key = 'device:' + (w.by || '');
+    if (!sections.has(key)) sections.set(key, { id: w.by || '', name: devices[w.by] || 'Desktop', tabs: [] });
+    deviceOf.set(w.id, key);
+  }
+  for (const t of openTabs(state)) sections.get(deviceOf.get(t.win) || '').tabs.push(t);
   return [...sections.values()].filter((s) => s.tabs.length);
 }
 

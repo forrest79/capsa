@@ -92,14 +92,17 @@ test('one group is the RSS group, an ordinary group', () => {
 test('tab sections and recently closed', () => {
   const s = applyChanges(emptyState(), {
     rev: 1,
-    windows: [{ id: 'w2', name: '', pos: 1 }, { id: 'w1', name: 'Work', pos: 0 }, { id: 'w3', name: '', pos: 2 }],
+    windows: [{ id: 'w2', name: '', pos: 1, by: 'laptop' }, { id: 'w1', name: 'Work', pos: 0, by: 'pc' }, { id: 'w3', name: '', pos: 2, by: 'pc' },
+      { id: 'w4', name: '', pos: 3, by: 'revoked' }],
     tabs: [tab('a', { win: 'w1', pos: 2 }), tab('b', { win: 'w2', pos: 1 }), tab('c', { pos: 3 }), tab('d', { win: 'unknown', pos: 4 }),
-      tab('e', { win: 'w1', pos: 1 }), tab('x', { closed: 10 }), tab('y', { closed: 20 })],
+      tab('e', { win: 'w3', pos: 1 }), tab('f', { win: 'w4', pos: 5 }), tab('x', { closed: 10 }), tab('y', { closed: 20 })],
   });
-  assert.deepEqual(tabSections(s).map((x) => [x.name, x.tabs.map((t) => t.id)]), [
-    ['From phone', ['c', 'd']], ['Work', ['e', 'a']], ['Window 2', ['b']],
+  // one section per device, in the order of its first window; tabs of all its windows together
+  assert.deepEqual(tabSections(s, { pc: 'Chrome on Windows', laptop: 'Chrome on Linux' }).map((x) => [x.id, x.name, x.tabs.map((t) => t.id)]), [
+    ['', 'From phone', ['c', 'd']], ['pc', 'Chrome on Windows', ['e', 'a']], ['laptop', 'Chrome on Linux', ['b']], ['revoked', 'Desktop', ['f']],
   ]);
-  assert.equal(openTabs(s).length, 5);
+  assert.deepEqual(tabSections(s).map((x) => x.name), ['From phone', 'Desktop', 'Desktop', 'Desktop']);
+  assert.equal(openTabs(s).length, 6);
   assert.deepEqual(recentlyClosed(s).map((t) => t.id), ['y', 'x']);
 });
 
