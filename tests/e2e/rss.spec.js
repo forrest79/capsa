@@ -7,20 +7,26 @@ test.afterAll(async () => { await web.close(); });
 
 const nav = (page) => page.locator('#nav');
 
-test('switching between Bookmarks and RSS changes the navigation', async ({ page }) => {
+test('switching between Tabs, Bookmarks and RSS changes the navigation', async ({ page }) => {
+  const areas = page.getByRole('navigation', { name: 'Areas' });
   await login(page);
-  await expect(nav(page).getByRole('link', { name: 'Tabs' })).toBeVisible();
-  await expect(nav(page).getByRole('link', { name: 'Feeds' })).toBeHidden();
-  await page.getByRole('navigation', { name: 'Areas' }).getByRole('link', { name: 'RSS' }).click();
+  await expect(nav(page)).toBeHidden(); // Tabs is a single page: no bottom navigation
+  await expect(areas.getByRole('link', { name: 'Tabs' })).toHaveAttribute('aria-current', 'page');
+  await areas.getByRole('link', { name: 'RSS' }).click();
   await expect(nav(page).getByRole('link', { name: 'Feeds' })).toBeVisible();
   await expect(nav(page).getByRole('link', { name: 'Tabs' })).toBeHidden();
   await page.getByRole('banner').getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  await expect(nav(page).getByRole('link', { name: 'Feeds' })).toBeVisible(); // Settings, common to both areas, keeps the navigation
-  await expect(page.getByRole('navigation', { name: 'Areas' }).locator('a.active')).toHaveCount(0);
+  await expect(nav(page).getByRole('link', { name: 'Feeds' })).toBeVisible(); // Settings, common to all areas, keeps the navigation
+  await expect(areas.locator('a.active')).toHaveCount(0);
   await expect(nav(page).getByRole('link', { name: 'Settings' })).toHaveCount(0);
-  await page.getByRole('navigation', { name: 'Areas' }).getByRole('link', { name: 'Bookmarks' }).click();
-  await expect(nav(page).getByRole('link', { name: 'Groups' })).toBeVisible();
+  await areas.getByRole('link', { name: 'Bookmarks' }).click();
+  await expect(page).toHaveURL(/#\/groups$/);
+  await expect(nav(page).getByRole('link', { name: 'Feeds' })).toBeHidden();
+  await expect(nav(page).getByRole('link', { name: 'Tabs' })).toBeHidden();
+  await areas.getByRole('link', { name: 'Tabs' }).click();
+  await expect(page).toHaveURL(/#\/tabs$/);
+  await expect(nav(page)).toBeHidden();
 });
 
 test('add a feed, refresh, save entries to the RSS group (picked at the first save, changed in Settings), dismiss with undo', async ({ page }) => {

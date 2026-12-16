@@ -103,7 +103,7 @@ test('select tabs, save them to a new group and close them', async ({ page }) =>
   }).toEqual(ids.map((id) => `Sel ${id}`).sort());
   for (const id of ids) await expect.poll(async () => (await desk.tab(id)).closed).toBeGreaterThan(0);
 
-  await page.getByRole('link', { name: 'Groups' }).click();
+  await page.getByRole('navigation', { name: 'Areas' }).getByRole('link', { name: 'Bookmarks' }).click();
   await main(page).getByRole('link', { name: new RegExp(group) }).click();
   await expect(main(page).getByRole('list', { name: group }).getByRole('listitem')).toHaveCount(2);
 });

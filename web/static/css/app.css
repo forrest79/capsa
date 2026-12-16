@@ -42,6 +42,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
+body:has(#nav[hidden]) { --nav: 0px; } /* no bottom navigation: nothing to keep clear of it */
 body {
   margin: 0;
   background: var(--bg);

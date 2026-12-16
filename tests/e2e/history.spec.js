@@ -15,6 +15,7 @@ test('history: closed tabs and deleted pages are found and can be sent to tabs a
   await desk.ops({ op: 'tab.close', id: t }, { op: 'item.delete', id: `${g}-i` });
 
   await login(page);
+  await page.getByRole('navigation', { name: 'Areas' }).getByRole('link', { name: 'Bookmarks' }).click();
   await page.locator('#nav').getByRole('link', { name: 'History' }).click();
   const search = page.getByLabel('Search history');
   const list = main(page).getByRole('list', { name: 'History' });

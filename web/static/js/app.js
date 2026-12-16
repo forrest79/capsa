@@ -32,7 +32,7 @@ const ctx = {
 
 let current = null; // {view, key}
 let online = false; // last rendered connection state
-let area = 'bookmarks'; // 'bookmarks' or 'rss': the bottom navigation shown (Settings, common to both, keeps the current one)
+let area = 'tabs'; // 'tabs', 'bookmarks' or 'rss': the bottom navigation shown (Settings, common to all, keeps the current one)
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
@@ -81,7 +81,6 @@ async function knowDevices(ids) {
 
 async function start() {
   document.getElementById('login').hidden = true;
-  document.getElementById('nav').hidden = false;
   document.getElementById('areas').hidden = false;
   document.getElementById('settings').hidden = false;
   document.querySelector('.brand').hidden = true;
@@ -141,12 +140,15 @@ function render() {
   if (!ctx.sync) return;
   const r = route();
   const section = { group: 'groups', read: 'groups', share: 'tabs' }[r.key.split('/')[0]] || r.key;
-  if (section !== 'settings') area = section === 'rss' || section === 'feeds' ? 'rss' : 'bookmarks';
+  if (section !== 'settings') area = { tabs: 'tabs', rss: 'rss', feeds: 'rss' }[section] || 'bookmarks';
+  let shown = 0;
   for (const a of document.querySelectorAll('#nav a')) {
     a.classList.toggle('active', a.dataset.section === section);
     a.hidden = Boolean(a.dataset.area) && a.dataset.area !== area || Boolean(a.dataset.feature) && !ctx.features[a.dataset.feature];
+    if (!a.hidden) shown++;
   }
-  const settings = section === 'settings'; // the top bar gear, common to both areas: no area is underlined
+  document.getElementById('nav').hidden = shown < 2; // a single section (Tabs, Groups without History) needs no bottom navigation
+  const settings = section === 'settings'; // the top bar gear, common to all areas: no area is underlined
   for (const a of document.querySelectorAll('#areas a, #settings')) {
     const active = a.id === 'settings' ? settings : !settings && a.dataset.area === area;
     a.classList.toggle('active', active);
