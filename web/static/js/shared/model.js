@@ -1,13 +1,14 @@
 // The synchronized state and the operations on it, shared by the web app and the extension
 // (the extension has a copy in extension/shared, kept identical by a test).
 //
-// state = {rev, tabs: {id: tab}, windows: {id: window}, groups: {id: group}, items: {id: item}, feeds: {id: feed}, entries: {id: entry}}
+// state = {rev, tabs: {id: tab}, windows: {id: window}, groups: {id: group}, items: {id: item}, feeds: {id: feed}, entries: {id: entry},
+//          ignored: {id: ignored site}}
 // The server is authoritative; pending operations (the outbox) are applied on top of its state
 // with the same rules as the server (internal/store/ops.go), so the UI is updated immediately.
 
-export const emptyState = () => ({ rev: 0, tabs: {}, windows: {}, groups: {}, items: {}, feeds: {}, entries: {} });
+export const emptyState = () => ({ rev: 0, tabs: {}, windows: {}, groups: {}, items: {}, feeds: {}, entries: {}, ignored: {} });
 
-const KINDS = ['tabs', 'windows', 'groups', 'items', 'feeds', 'entries'];
+const KINDS = ['tabs', 'windows', 'groups', 'items', 'feeds', 'entries', 'ignored'];
 
 // A copy of the state whose record maps can be changed.
 const copy = (state) => {
@@ -41,6 +42,26 @@ export function isSyncableUrl(url) {
   return typeof url === 'string' && url.length <= MAX_URL && /^https?:\/\/[^/]/i.test(url);
 }
 
+// The lower-case host name of a URL ('' when it has none; hostOf in ignored.go).
+export function hostOf(url) {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+// Whether a URL is on an ignored site (its tabs are never synchronized; ignoredURL in ignored.go).
+export function isIgnored(state, url) {
+  const host = hostOf(url);
+  return Object.values(state.ignored || {}).some((ig) => !ig.deleted && ig.host === host);
+}
+
+// The ignored sites, by host name.
+export function ignoredSites(state) {
+  return Object.values(state.ignored || {}).filter((ig) => !ig.deleted).sort((a, b) => a.host.localeCompare(b.host));
+}
+
 // A trimmed string of at most limit characters (setString in ops.go).
 const text = (v, limit) => [...String(v).trim()].slice(0, limit).join('');
 // http(s) URLs and small data:image URLs; anything else clears the favicon (setFavicon in ops.go).
@@ -67,6 +88,10 @@ export function applyOps(state, ops, now = Date.now()) {
       case 'tab.put': {
         let t = tab(op.id);
         if (t?.closed || (!t && op.url == null) || (op.url != null && !isSyncableUrl(op.url))) break;
+        if (op.url != null && isIgnored(s, op.url)) { // no new tab on an ignored site; one navigating there leaves the session
+          if (t) Object.assign(t, { closed: now, updated: now });
+          break;
+        }
         if (!t) t = s.tabs[op.id] = { id: op.id, url: '', title: '', favicon: '', win: '', pinned: false, snapshot: null, wantSnapshot: 0, closed: 0, created: now, pos: maxPos(Object.values(s.tabs)) + 1 };
         if (op.url != null) {
           if (t.url && op.url !== t.url) Object.assign(t, { snapshot: null, wantSnapshot: 0 });
@@ -79,7 +104,7 @@ export function applyOps(state, ops, now = Date.now()) {
         break;
       }
       case 'tab.close': { const t = tab(op.id); if (t && !t.closed) Object.assign(t, { closed: now, updated: now }); break; }
-      case 'tab.restore': { const t = tab(op.id); if (t?.closed) Object.assign(t, { closed: 0, updated: now }); break; }
+      case 'tab.restore': { const t = tab(op.id); if (t?.closed && !isIgnored(s, t.url)) Object.assign(t, { closed: 0, updated: now }); break; }
       case 'tab.recapture': { const t = tab(op.id); if (t && !t.closed) Object.assign(t, { wantSnapshot: now, updated: now }); break; }
       case 'tabs.order':
         op.ids.forEach((id, i) => { const t = tab(id); if (t) t.pos = i; });
@@ -150,6 +175,18 @@ export function applyOps(state, ops, now = Date.now()) {
         break;
       }
       case 'feed.delete': { const f = s.feeds[op.id]; if (f && !f.deleted) s.feeds[op.id] = { ...f, deleted: now, updated: now }; break; }
+      case 'site.ignore': {
+        if (op.url == null || !isSyncableUrl(op.url)) break;
+        if (!isIgnored(s, op.url)) {
+          if (s.ignored[op.id]) break;
+          s.ignored[op.id] = { id: op.id, host: hostOf(op.url), deleted: 0, created: now, updated: now };
+        }
+        for (const t of Object.values(s.tabs)) {
+          if (!t.closed && isIgnored(s, t.url)) s.tabs[t.id] = { ...t, closed: now, updated: now };
+        }
+        break;
+      }
+      case 'site.unignore': { const ig = s.ignored[op.id]; if (ig && !ig.deleted) s.ignored[op.id] = { ...ig, deleted: now, updated: now }; break; }
       case 'entry.state': {
         const e = s.entries[op.id];
         if (e && ENTRY_STATES.includes(op.state) && e.state !== op.state) s.entries[op.id] = { ...e, state: op.state, updated: now };

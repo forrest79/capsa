@@ -1,4 +1,4 @@
-// Package store keeps the synchronized state (tabs, windows, groups, items, devices) in one JSON file
+// Package store keeps the synchronized state (tabs, windows, groups, items, feeds, ignored sites, devices) in one JSON file
 // and page snapshots (of tabs and items) in files next to it.
 //
 // Every change gets the next global revision; clients pull the records changed since the revision they know.
@@ -110,27 +110,29 @@ type Device struct {
 
 // Changes are the records changed after a revision. Reset means the client must replace its whole state.
 type Changes struct {
-	Rev     int64    `json:"rev"`
-	Reset   bool     `json:"reset"`
-	Tabs    []Tab    `json:"tabs"`
-	Windows []Window `json:"windows"`
-	Groups  []Group  `json:"groups"`
-	Items   []Item   `json:"items"`
-	Feeds   []Feed   `json:"feeds"`
-	Entries []Entry  `json:"entries"`
+	Rev     int64     `json:"rev"`
+	Reset   bool      `json:"reset"`
+	Tabs    []Tab     `json:"tabs"`
+	Windows []Window  `json:"windows"`
+	Groups  []Group   `json:"groups"`
+	Items   []Item    `json:"items"`
+	Feeds   []Feed    `json:"feeds"`
+	Entries []Entry   `json:"entries"`
+	Ignored []Ignored `json:"ignored"`
 }
 
 // file is the persisted form (sorted lists keep the file stable).
 type file struct {
-	Rev       int64    `json:"rev"`
-	PurgedRev int64    `json:"purgedRev"`
-	Tabs      []Tab    `json:"tabs"`
-	Windows   []Window `json:"windows"`
-	Groups    []Group  `json:"groups"`
-	Items     []Item   `json:"items"`
-	Feeds     []Feed   `json:"feeds"`
-	Entries   []Entry  `json:"entries"`
-	Devices   []Device `json:"devices"`
+	Rev       int64     `json:"rev"`
+	PurgedRev int64     `json:"purgedRev"`
+	Tabs      []Tab     `json:"tabs"`
+	Windows   []Window  `json:"windows"`
+	Groups    []Group   `json:"groups"`
+	Items     []Item    `json:"items"`
+	Feeds     []Feed    `json:"feeds"`
+	Entries   []Entry   `json:"entries"`
+	Ignored   []Ignored `json:"ignored"`
+	Devices   []Device  `json:"devices"`
 	// JournalStarted: the journal holds the whole state from the moment it was enabled (see EnableJournal).
 	JournalStarted bool `json:"journalStarted"`
 	// FeedKeys are the entry keys of each feed's last fetched document (purged entries still in it are not added again).
@@ -152,6 +154,7 @@ type Store struct {
 	items     map[string]*Item
 	feeds     map[string]*Feed
 	entries   map[string]*Entry
+	ignored   map[string]*Ignored
 	feedKeys  map[string][]string
 	devices   map[string]*Device
 
@@ -170,7 +173,7 @@ func Open(dir string, retention time.Duration) (*Store, error) {
 	s := &Store{
 		dir: dir, retention: retention, now: time.Now,
 		tabs: map[string]*Tab{}, windows: map[string]*Window{}, groups: map[string]*Group{},
-		items: map[string]*Item{}, feeds: map[string]*Feed{}, entries: map[string]*Entry{}, feedKeys: map[string][]string{},
+		items: map[string]*Item{}, feeds: map[string]*Feed{}, entries: map[string]*Entry{}, ignored: map[string]*Ignored{}, feedKeys: map[string][]string{},
 		devices: map[string]*Device{}, subs: map[chan int64]struct{}{},
 	}
 	b, err := os.ReadFile(s.statePath())
@@ -191,6 +194,7 @@ func Open(dir string, retention time.Duration) (*Store, error) {
 	fill(s.items, f.Items, func(i Item) string { return i.ID })
 	fill(s.feeds, f.Feeds, func(f Feed) string { return f.ID })
 	fill(s.entries, f.Entries, func(e Entry) string { return e.ID })
+	fill(s.ignored, f.Ignored, func(i Ignored) string { return i.ID })
 	if f.FeedKeys != nil {
 		s.feedKeys = f.FeedKeys
 	}
@@ -246,6 +250,7 @@ func (s *Store) changesLocked(since int64) Changes {
 		Items:   changed(s.items, since, func(i *Item) int64 { return i.Rev }),
 		Feeds:   changed(s.feeds, since, func(f *Feed) int64 { return f.Rev }),
 		Entries: changed(s.entries, since, func(e *Entry) int64 { return e.Rev }),
+		Ignored: changed(s.ignored, since, func(i *Ignored) int64 { return i.Rev }),
 	}
 }
 
@@ -296,6 +301,7 @@ func (s *Store) saveLocked() error {
 		Items:    sorted(s.items, func(i *Item) string { return i.ID }),
 		Feeds:    sorted(s.feeds, func(f *Feed) string { return f.ID }),
 		Entries:  sorted(s.entries, func(e *Entry) string { return e.ID }),
+		Ignored:  sorted(s.ignored, func(i *Ignored) string { return i.ID }),
 		Devices:  sorted(s.devices, func(d *Device) string { return d.ID }),
 		FeedKeys: s.feedKeys,
 		// Without the journal, changes are not recorded: enabling it again must start with the whole state.
@@ -391,6 +397,12 @@ func (s *Store) purgeLocked() bool {
 		if s.feeds[e.Feed] == nil || e.State != EntryNew && e.Updated < limit && !slices.Contains(s.feedKeys[e.Feed], e.Key) {
 			delete(s.entries, id)
 			drop(e.Rev)
+		}
+	}
+	for id, ig := range s.ignored {
+		if ig.Deleted != 0 && ig.Deleted < limit {
+			delete(s.ignored, id)
+			drop(ig.Rev)
 		}
 	}
 	// Windows whose last tab was purged are forgotten (clients only show windows with tabs).

@@ -23,6 +23,7 @@ Deployment exactly like GoNotes: systemd service, nginx with HTTPS in front (req
 ## 3. Concepts
 
 - **Tabs**: the one shared list of open tabs ("the session"). Every tab belongs to a **window** (a desktop browser window), or to no window when it was added on the phone and no desktop has opened it yet. Closing a tab in a browser removes it from the session, like *Delete* (the app's ✕ / *Close*, the popup's *Delete*, *close after saving* to a group); closing a window or the browser does not.
+- **Ignored sites**: host names (e.g. `mail.google.com`, exact match) whose tabs are never synchronized, chosen in the PWA (a tab's ⋮ → *Ignore this site*). Ignoring a site removes its open tabs from the session (desktops keep them open, only unlinked); no tab of it can be added or restored, and a tab navigating there leaves the session. Removing it from the list (Settings) synchronizes the site's open desktop tabs again.
 - **Recently removed**: deleted tabs (`closed` set) are kept 30 days and can be restored from any device.
 - **Groups**: named, ordered, saved lists of pages (**items**), independent of the open tabs. Saving tabs to a group can optionally close them. One group can be the **RSS group** (`rss` flag, chosen in Settings or at the first save of an entry): it receives the pages saved from feed entries; otherwise it is an ordinary group.
 - **Snapshots** (offline copies): every page in a group gets a **snapshot**, a self-contained HTML copy of the page; there is nothing to switch on, unless the group is set to **online only** (the group setting *Keep pages offline*, on by default): then only its pages saved offline on request (*Save offline*) get one. A tab gets one only when asked for (*Save offline*), because tabs include whatever you browse (mail, banking); the request belongs to that page, so a tab navigating elsewhere stops being saved. The server fetches a first copy itself right away; the desktop extension captures the rendered page (logged-in content too) and that copy replaces the server's. The PWA downloads all snapshots of the pages and open tabs kept offline to the phone.
@@ -42,6 +43,7 @@ Item    { id, group, url, title, favicon, pos, snapshot: null|{size, captured, s
           wantSnapshot: null|timestamp, deleted: null|timestamp, created, updated, rev, by }
 Feed    { id, url, name, title, site, pos, fetched: timestamp, error, deleted: null|timestamp, created, updated, rev, by }
 Entry   { id, feed, guid, url, title, summary, image, published, state: "new"|"added"|"dismissed", created, updated, rev, by }
+Ignored { id, host, deleted: null|timestamp, created, updated, rev, by }
 Device  { id, name, kind: "extension"|"pwa", tokenHash, created, lastSeen }
 ```
 
@@ -59,14 +61,14 @@ Authentication: `Authorization: Bearer <token>`, or the `capsa_session` HttpOnly
 |---|---|
 | `POST /api/login` `{username, password, device:{name, kind}}` | → `{token, device}`; for `kind: "pwa"` also sets the cookie. Login attempts are rate limited. |
 | `POST /api/logout` | revokes the current device |
-| `GET /api/state` | → `{rev, tabs, windows, groups, items, feeds, entries}` (including tombstones) |
+| `GET /api/state` | → `{rev, tabs, windows, groups, items, feeds, entries, ignored}` (including tombstones) |
 | `GET /api/changes?since=<rev>` | → records with `rev > since`, plus `rev`; `{reset: true, …full state}` if `since < purgedRev` |
 | `POST /api/ops` `{ops:[…]}` | applies operations in order, → `{rev, skipped}`; invalid operations are skipped (a client never gets stuck retrying them) |
 | `GET /api/ws` | WebSocket; the server sends `{"rev": N}` on connect and after every change; the client pulls `/api/changes`. The client may authenticate with a first message `{"token": "…"}`; it pings every 20 s (keeps the MV3 service worker alive) |
 | `PUT /api/snapshots/{id}` | id of an open tab or a live item; body: MHTML from `chrome.pageCapture`; converted to one HTML file, stored, `snapshot` set |
 | `GET /api/snapshots/{id}` | the snapshot, served with `Content-Security-Policy: sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:; frame-src data:; frame-ancestors 'self'` (no scripts, opaque origin, no network) |
 | `POST /api/feeds/refresh` `{ids?:[…]}` | fetches the given feeds (default: all), adds new entries, → `{rev, added, errors}`; a failed feed keeps its error in `feed.error` |
-| `GET /api/history?q=&kind=&cursor=` | (PostgreSQL only) → `{versions: [{kind, id, rev, at, record}], next}`: the latest archived version of matching records, newest change first, 100 per page; `kind` = `tab` / `window` / `item` / `group` / `feed` / `entry` (default all but windows), `q` searches title, name and URL, `cursor` = `next` of the previous page. 404 when no archive is configured |
+| `GET /api/history?q=&kind=&cursor=` | (PostgreSQL only) → `{versions: [{kind, id, rev, at, record}], next}`: the latest archived version of matching records, newest change first, 100 per page; `kind` = `tab` / `window` / `item` / `group` / `feed` / `entry` / `ignored` (default all but windows and ignored sites), `q` searches title, name and URL, `cursor` = `next` of the previous page. 404 when no archive is configured |
 | `GET /api/status` | app version, revision, current device, `history: bool` (renews the cookie) |
 | `GET /api/devices`, `DELETE /api/devices/{id}` | device management |
 
@@ -74,9 +76,9 @@ Authentication: `Authorization: Bearer <token>`, or the `capsa_session` HttpOnly
 
 | op | effect |
 |---|---|
-| `tab.put {id, url, title, favicon, win, pinned}` | create or update. **Ignored for a closed tab** (closing on another device wins over a late update) |
+| `tab.put {id, url, title, favicon, win, pinned}` | create or update. **Ignored for a closed tab** (closing on another device wins over a late update). A new tab on an ignored site is refused; an open tab navigating to one is closed instead (keeping its last page) |
 | `tab.close {id}` | `closed = now` |
-| `tab.restore {id}` | `closed = null` (it reappears everywhere; desktops open it) |
+| `tab.restore {id}` | `closed = null` (it reappears everywhere; desktops open it); not for a tab of an ignored site |
 | `tab.recapture {id}` | `wantSnapshot = now` (open tabs only): *Save offline* / *Capture again*; the server and a desktop capture it |
 | `tabs.order {ids:[…]}` | sets `pos` of the given tabs to their index (the desktop sends its full order) |
 | `window.put {id, name, pos}` | |
@@ -88,6 +90,8 @@ Authentication: `Authorization: Bearer <token>`, or the `capsa_session` HttpOnly
 | `feed.put {id, url, name, pos}` | create or update a feed |
 | `feed.delete {id}` | deletes the feed (its entries are hidden and purged with it) |
 | `entry.state {id, state}` | `new` / `added` / `dismissed` |
+| `site.ignore {id, url}` | ignores the URL's host (nothing new when it is already ignored) and closes the open tabs of ignored sites |
+| `site.unignore {id}` | `deleted = now`: the site's tabs are synchronized again |
 
 Fields that are not present in a `put` stay unchanged. Within a batch, operations are applied in order and the batch is saved as one revision step per record.
 
@@ -104,7 +108,7 @@ Server URL, username, password and device name (default `Chrome on <OS>`) → lo
 
 ### What is synced
 
-Tabs with `http(s)` URLs in normal (not incognito) windows. Tabs on other schemes (`chrome://`, new tab page, …) are not synced until they navigate to an `http(s)` page. Tabs in the extension's own capture window are never synced.
+Tabs with `http(s)` URLs in normal (not incognito) windows, except tabs of ignored sites. Tabs on other schemes (`chrome://`, new tab page, …) are not synced until they navigate to an `http(s)` page. Tabs in the extension's own capture window are never synced.
 
 ### Mirroring — local → server
 
@@ -116,13 +120,15 @@ All event handling runs through one serialized queue, so the extension's own act
 - Tab closed with its window (`isWindowClosing`: a closed window, its last tab closed, a quitting browser) → nothing is sent: the tab stays in the session and is only **not open here** any more. A closed window cannot be told from a quitting browser.
 - A new local tab showing the URL (ignoring `#fragment`) of a tab not open here (e.g. one of a closed window) is linked to that server tab instead of adding a duplicate (one of the same window first).
 - Tab pinned with *Include pinned tabs* off → it leaves the session (`tab.close`).
+- Tab navigated to an ignored site → it leaves the session (`tab.close`), the browser tab stays open.
 - Operations go to an outbox in `chrome.storage.local` and are sent immediately, or retried when the server is reachable again (offline work is kept).
 
 ### Mirroring — server → local
 
 On every `{"rev"}` notification (and every 5 minutes via `chrome.alarms` as a fallback), pull the changes and apply them:
 
-- open tab deleted elsewhere → close the local tab
+- open tab deleted elsewhere → close the local tab; removed because its site is ignored → only unlinked, the local tab stays open
+- ignored sites changed → the local tabs not linked yet are synchronized (a site no longer ignored)
 - new or restored tab not open locally → **not opened**: the open server tabs without a local tab are the **tabs not open here**; their number is shown on the toolbar icon (badge) and the popup lists them
 - URL changed by another device, with no pending local operation for that tab → navigate the local tab
 
@@ -196,13 +202,13 @@ Installable (manifest, service worker, HTTPS), light/dark theme following the sy
 
 Three sections, switched in the top bar: **Tabs**, **Bookmarks** (Groups; bottom navigation Groups, History when the archive is configured) and **RSS** (bottom navigation: New, Feeds). A section with a single page (Tabs, Bookmarks without the archive) has no bottom navigation. **Settings**, one page for the whole app, opens from the gear icon in the top bar next to the online/offline status (the bottom navigation of the current section stays).
 
-- **Tabs**: one section per desktop device (the device that created the tab's window, by its device name: "Chrome on Windows · 23 tabs"; *Desktop* for a revoked device) plus *From phone*. Each row shows the favicon, title and domain. Tapping opens the URL in Chrome; 📄 opens the snapshot of a tab saved offline (*saving offline…* until it exists). The × button or a swipe closes the tab, with an *Undo* snackbar; ⋮ offers open, read the snapshot, save to group, copy link, *Save offline* (or *Capture again*). A filter field searches title and URL. **Select mode** (the *Select* button) lets you close the tabs or save them to a group. **+** adds a URL. *Recently removed* sits at the bottom (restore).
+- **Tabs**: one section per desktop device (the device that created the tab's window, by its device name: "Chrome on Windows · 23 tabs"; *Desktop* for a revoked device) plus *From phone*. Each row shows the favicon, title and domain. Tapping opens the URL in Chrome; 📄 opens the snapshot of a tab saved offline (*saving offline…* until it exists). The × button or a swipe closes the tab, with an *Undo* snackbar; ⋮ offers open, read the snapshot, save to group, copy link, *Save offline* (or *Capture again*), *Ignore this site* (its tabs leave, with *Undo*). A filter field searches title and URL. **Select mode** (the *Select* button) lets you close the tabs or save them to a group. **+** adds a URL. *Recently removed* sits at the bottom (restore; a tab of an ignored site shows *ignored site* instead).
 - **Groups**: list with item count and offline state (✓ all downloaded / n of m / capturing; *Online only* for an online-only group without pages saved offline). The group view shows the offline state (*Offline: n of m on this device · k waiting for capture · j as the server's copy*; of an online-only group *Online only: pages are kept offline only when saved offline*, followed by the state of those saved offline, which are marked *saved offline*) and its items: tapping opens online, 📄 opens the snapshot. Item actions: move to tabs (it appears on the desktop), move to another group (existing or new, with *Undo*; the snapshot goes with it), remove, capture again (*Save offline* for a page of an online-only group not saved offline). Group actions: *Online only (do not keep pages offline)* / *Keep pages offline* (with *Undo*), rename, delete, *Open all as tabs* (sends all items to the session).
 - **Reader**: the snapshot in a sandboxed iframe (`sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"`) with a top bar (back, title, open original). `allow-same-origin` is needed only so the service worker can answer the request offline (Chrome bypasses service workers for opaque-origin frames); scripts never run (no `allow-scripts`) and the response's CSP `sandbox` makes the document's origin opaque.
 - **History**: search field and kind filter (tabs, pages in groups, groups, feeds, entries); each result shows its title, URL, kind, state (open / closed / deleted, or the group) and the time of its last change. Tapping opens the URL; ⋮ offers *Send to tabs*, *Save to group*, copy link. Online only; more results load at the bottom.
 - **RSS · New**: new entries of all feeds, newest first, filterable by feed: a filter button in the toolbar (highlighted while a feed is picked; only with 2+ feeds) opens the feed chips with counts, picking one closes them (one swipeable row on touch, wrapped on desktop); the heading shows the picked feed. Each row: title, feed name, date, summary (two lines), preview image (when the feed has one; hidden when it does not load). Tapping opens the link. Large buttons below: **Save** (to the RSS group; when none is chosen, the first save asks for one (existing or new), which becomes it; entry → `added`), **✕ Dismiss** (with *Undo*). Toolbar: **Refresh** (online only, shows the number of new entries and errors), **Dismiss all** (the shown entries, with *Undo*). *Done* at the bottom lists the last 100 saved or dismissed entries (can be set back to new).
 - **RSS · Feeds**: list (name, site, number of new entries, last fetch, error), **Add feed** (URL, optional name; refreshed at once), rename, delete.
-- **Settings**: devices (revoke), theme, RSS: **Save entries to group** (the RSS group, or *Choose when saving*), **Import OPML** (a file of RSS feeds; feeds whose URL is already present are skipped), offline copies on the phone (n of m pages kept offline in groups and tabs saved offline), storage used, logout.
+- **Settings**: devices (revoke), theme, ignored sites (*Remove* synchronizes a site again), RSS: **Save entries to group** (the RSS group, or *Choose when saving*), **Import OPML** (a file of RSS feeds; feeds whose URL is already present are skipped), offline copies on the phone (n of m pages kept offline in groups and tabs saved offline), storage used, logout.
 - **Share target** (`share_target` in the manifest): sharing a page from Chrome opens a small sheet: *Add to tabs* (default) or *Save to group ▸*. The URL is taken from `url`, or extracted from `text` (Android Chrome often puts it there).
 
 ### Offline

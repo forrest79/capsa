@@ -40,8 +40,8 @@ const test = base.extend({
 const browserTabs = (sw) => sw.evaluate(async () => (await chrome.tabs.query({})).map((t) => ({ id: t.id, url: t.url || t.pendingUrl, windowId: t.windowId, discarded: t.discarded })));
 const urls = async (sw) => (await browserTabs(sw)).map((t) => t.url);
 
-// Tests share the server: every test starts with an empty session (a new browser would list all its tabs)
-// and no groups nor pages (the extension would capture them).
+// Tests share the server: every test starts with an empty session (a new browser would list all its tabs),
+// no groups nor pages (the extension would capture them) and no ignored sites.
 async function emptySession() {
   const desk = await device('Phone');
   const st = await desk.state();
@@ -49,6 +49,7 @@ async function emptySession() {
     ...st.tabs.filter((t) => !t.closed).map((t) => ({ op: 'tab.close', id: t.id })),
     ...st.groups.filter((g) => !g.deleted).map((g) => ({ op: 'group.delete', id: g.id })),
     ...st.items.filter((i) => !i.deleted).map((i) => ({ op: 'item.delete', id: i.id })),
+    ...st.ignored.filter((ig) => !ig.deleted).map((ig) => ({ op: 'site.unignore', id: ig.id })),
   ];
   if (ops.length) await desk.ops(...ops);
   return desk;
@@ -123,6 +124,41 @@ test('mirrors tabs to the server; tabs from elsewhere are only listed until open
   await desk.ops({ op: 'tab.restore', id: preTab.id });
   await expect.poll(() => missing(sw)).toEqual([`https://${pre}.example/`]);
   expect(await urls(sw)).not.toContain(`https://${pre}.example/`);
+});
+
+test('tabs of an ignored site stay open in the browser but are not synchronized until it is removed', async ({ context, sw }) => {
+  const desk = await emptySession();
+  await connect(context, sw);
+  const site = unique('mail');
+  const open = (url) => async () => (await desk.state()).tabs.filter((t) => t.url === url && !t.closed).length;
+  const page = await context.newPage();
+  await page.goto(`https://${site}.example/`);
+  await expect.poll(open(`https://${site}.example/`)).toBe(1);
+  const id = (await desk.state()).tabs.find((t) => t.url === `https://${site}.example/`).id;
+
+  // ignored on the phone: the server tab is removed, the browser tab stays open, unlinked
+  const ig = unique('ig');
+  await desk.ops({ op: 'site.ignore', id: ig, url: `https://${site}.example/` });
+  await expect.poll(async () => sw.evaluate((syncId) => engine.tabIdOf(syncId) === undefined, id)).toBe(true);
+  expect(await urls(sw)).toContain(`https://${site}.example/`);
+  // navigating within the site, or another tab getting there, adds nothing
+  await page.goto(`https://${site}.example/other`);
+  const other = unique('other');
+  const page2 = await context.newPage();
+  await page2.goto(`https://${other}.example/`);
+  await expect.poll(open(`https://${other}.example/`)).toBe(1);
+  const otherId = (await desk.state()).tabs.find((t) => t.url === `https://${other}.example/` && !t.closed).id;
+  await page2.goto(`https://${site}.example/third`);
+  await expect.poll(async () => (await desk.tab(otherId)).closed).toBeGreaterThan(0);
+  await sw.evaluate(() => engine.queue(() => engine.verify()));
+  expect((await desk.state()).tabs.filter((t) => t.url.startsWith(`https://${site}.example/`) && !t.closed)).toEqual([]);
+  expect(await urls(sw)).toEqual(expect.arrayContaining([`https://${site}.example/other`, `https://${site}.example/third`]));
+  expect(await missing(sw)).toEqual([]);
+
+  // removed from the ignored sites: its open tabs are synchronized again
+  await desk.ops({ op: 'site.unignore', id: ig });
+  await expect.poll(open(`https://${site}.example/other`)).toBe(1);
+  await expect.poll(open(`https://${site}.example/third`)).toBe(1);
 });
 
 test('popup: tabs not open here are opened or deleted one by one; the current tab is deleted; restore opens it', async ({ context, sw }) => {

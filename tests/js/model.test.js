@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyChanges, applyOps, doneEntries, domain, emptyState, feedName, feeds, newEntries, groupItems, groups, isSyncableUrl, keptOffline, needsCapture, needsSnapshot, openTabs, pages, rssGroup, savedOffline, recentlyClosed, sharedUrl, tabSections,
+  applyChanges, applyOps, doneEntries, domain, emptyState, feedName, feeds, hostOf, ignoredSites, isIgnored, newEntries, groupItems, groups, isSyncableUrl, keptOffline, needsCapture, needsSnapshot, openTabs, pages, rssGroup, savedOffline, recentlyClosed, sharedUrl, tabSections,
 } from '../../web/static/js/shared/model.js';
 
 const tab = (id, extra = {}) => ({ id, url: `https://${id}.cz/`, title: id, favicon: '', win: '', pos: 0, pinned: false, closed: 0, created: 1, rev: 1, ...extra });
@@ -40,6 +40,47 @@ test('applyOps follows the server rules', () => {
 
   const r = applyOps(s, [{ op: 'tab.restore', id: 'a' }]);
   assert.equal(r.tabs.a.closed, 0);
+});
+
+test('ignored sites: no tabs of the site, like ignored.go', () => {
+  const base = applyChanges(emptyState(), { rev: 1, tabs: [
+    tab('mail', { url: 'https://mail.google.com/mail/u/0/' }), tab('mail2', { url: 'https://MAIL.google.com/x' }),
+    tab('docs', { url: 'https://docs.google.com/' }), tab('a'),
+  ] });
+  let s = applyOps(base, [{ op: 'site.ignore', id: 'ig', url: 'https://mail.google.com/mail/u/0/#inbox' }], 100);
+  assert.deepEqual(s.ignored.ig, { id: 'ig', host: 'mail.google.com', deleted: 0, created: 100, updated: 100 });
+  assert.equal(s.tabs.mail.closed, 100);
+  assert.equal(s.tabs.mail2.closed, 100);
+  assert.equal(s.tabs.docs.closed, 0);
+  assert.equal(base.ignored.ig, undefined, 'the input is not modified');
+  assert.ok(isIgnored(s, 'https://mail.google.com/other'));
+  assert.ok(!isIgnored(s, 'https://docs.google.com/'));
+  assert.ok(!isIgnored(emptyState(), 'https://mail.google.com/'));
+  assert.ok(!isIgnored({ tabs: {} }, 'https://mail.google.com/'), 'an older stored state has no ignored sites');
+
+  s = applyOps(s, [
+    { op: 'site.ignore', id: 'ig2', url: 'https://mail.google.com/' }, // already ignored
+    { op: 'site.ignore', id: 'ig', url: 'https://other.cz/' }, // the id is taken
+    { op: 'site.ignore', id: 'bad', url: 'chrome://newtab' },
+    { op: 'site.ignore', id: 'z', url: 'https://zz.cz/' },
+    { op: 'tab.put', id: 'new', url: 'https://mail.google.com/' },
+    { op: 'tab.put', id: 'a', url: 'https://mail.google.com/x', title: 'Mail' },
+    { op: 'tab.restore', id: 'mail' },
+  ], 200);
+  assert.deepEqual(Object.keys(s.ignored).sort(), ['ig', 'z']);
+  assert.deepEqual(ignoredSites(s).map((ig) => ig.host), ['mail.google.com', 'zz.cz']);
+  assert.equal(s.tabs.new, undefined);
+  assert.deepEqual([s.tabs.a.closed, s.tabs.a.url, s.tabs.a.title], [200, 'https://a.cz/', 'a']);
+  assert.equal(s.tabs.mail.closed, 100);
+
+  s = applyOps(s, [{ op: 'site.unignore', id: 'ig' }, { op: 'site.unignore', id: 'missing' }, { op: 'tab.restore', id: 'mail' }], 300);
+  assert.equal(s.ignored.ig.deleted, 300);
+  assert.deepEqual(ignoredSites(s).map((ig) => ig.host), ['zz.cz']);
+  assert.equal(s.tabs.mail.closed, 0);
+  assert.equal(applyOps(s, [{ op: 'site.unignore', id: 'ig' }], 400).ignored.ig.deleted, 300);
+
+  assert.equal(hostOf('http://A.cz:8080/x'), 'a.cz');
+  assert.equal(hostOf('nonsense'), '');
 });
 
 test('groups and items', () => {

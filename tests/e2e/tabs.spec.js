@@ -65,6 +65,51 @@ test('close a tab, undo, recently removed, restore', async ({ page }) => {
   await expect.poll(async () => (await desk.tab(a)).closed).toBe(0);
 });
 
+test('ignore a site from the tab menu: its tabs leave, undo, remove it in Settings', async ({ page }) => {
+  const desk = await device();
+  const site = unique('mail');
+  const [a, b, other] = [unique('a'), unique('b'), unique('other')];
+  await desk.ops(
+    { op: 'tab.put', id: a, url: `https://${site}.example/inbox`, title: `Mail ${a}` },
+    { op: 'tab.put', id: b, url: `https://${site}.example/sent`, title: `Mail ${b}` },
+    { op: 'tab.put', id: other, url: `https://${other}.example/`, title: `Other ${other}` },
+  );
+  await login(page);
+  const list = main(page).getByRole('list', { name: 'From phone' });
+  await page.getByRole('button', { name: `More actions for Mail ${a}` }).click();
+  await page.getByRole('button', { name: 'Ignore this site' }).click();
+  // every tab of the site leaves, other sites stay
+  await expect(list.getByText(`Mail ${a}`)).toHaveCount(0);
+  await expect(list.getByText(`Mail ${b}`)).toHaveCount(0);
+  await expect(list.getByText(`Other ${other}`)).toBeVisible();
+  await expect.poll(async () => (await desk.state()).ignored.filter((ig) => ig.host === `${site}.example` && !ig.deleted).length).toBe(1);
+  await expect.poll(async () => (await desk.tab(b)).closed).toBeGreaterThan(0);
+  // no new tab of the site; removed ones cannot be restored
+  expect((await desk.ops({ op: 'tab.put', id: unique('n'), url: `https://${site}.example/new` })).skipped).toBe(1);
+  await page.getByText(/Recently removed/).click();
+  const removed = main(page).locator('details li', { hasText: `Mail ${a}` });
+  await expect(removed).toContainText('ignored site');
+  await expect(removed.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+
+  // undo brings the tabs back
+  await page.locator('.toast', { hasText: `${site}.example is ignored` }).getByRole('button', { name: 'Undo' }).click();
+  await expect(list.getByText(`Mail ${a}`)).toBeVisible();
+  await expect(list.getByText(`Mail ${b}`)).toBeVisible();
+  await expect.poll(async () => (await desk.state()).ignored.filter((ig) => ig.host === `${site}.example` && !ig.deleted).length).toBe(0);
+
+  // ignored again, then removed in Settings: the site's tabs are synchronized again
+  await page.getByRole('button', { name: `More actions for Mail ${a}` }).click();
+  await page.getByRole('button', { name: 'Ignore this site' }).click();
+  await expect(list.getByText(`Mail ${a}`)).toHaveCount(0);
+  await page.locator('#settings').click();
+  const ignored = main(page).getByRole('list', { name: 'Ignored sites' });
+  await expect(ignored.getByText(`${site}.example`)).toBeVisible();
+  await page.getByRole('button', { name: `Synchronize ${site}.example again` }).click();
+  await expect(ignored.getByText(`${site}.example`)).toHaveCount(0);
+  await expect.poll(async () => (await desk.state()).ignored.filter((ig) => ig.host === `${site}.example` && !ig.deleted).length).toBe(0);
+  expect((await desk.ops({ op: 'tab.put', id: unique('n'), url: `https://${site}.example/new` })).skipped).toBe(0);
+});
+
 test('filter, add a URL', async ({ page }) => {
   const desk = await device();
   const a = unique('filter');

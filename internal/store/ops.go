@@ -95,10 +95,10 @@ func (a *applier) apply(op Op) bool {
 		}
 		if op.Op == "tab.close" && t.Closed == 0 {
 			t.Closed = a.now
-		} else if op.Op == "tab.restore" && t.Closed != 0 {
+		} else if op.Op == "tab.restore" && t.Closed != 0 && !a.s.ignoredURL(t.URL) {
 			t.Closed = 0
 		} else {
-			return true // already in that state
+			return true // already in that state (or a tab of an ignored site, which stays closed)
 		}
 		a.touchTab(t)
 		return true
@@ -183,6 +183,10 @@ func (a *applier) apply(op Op) bool {
 		t.WantSnapshot = a.now
 		a.touchTab(t)
 		return true
+	case "site.ignore":
+		return a.ignoreSite(op)
+	case "site.unignore":
+		return a.unignoreSite(op)
 	case "item.recapture":
 		it := a.s.items[op.ID]
 		if it == nil || it.Deleted != 0 {
@@ -203,7 +207,7 @@ func (a *applier) touchTab(t *Tab) {
 func (a *applier) putTab(op Op) bool {
 	t := a.s.tabs[op.ID]
 	if t == nil {
-		if op.URL == nil || !validURL(*op.URL) {
+		if op.URL == nil || !validURL(*op.URL) || a.s.ignoredURL(*op.URL) {
 			return false
 		}
 		t = &Tab{ID: op.ID, Created: a.now, Pos: a.nextTabPos()}
@@ -214,6 +218,11 @@ func (a *applier) putTab(op Op) bool {
 	if op.URL != nil {
 		if !validURL(*op.URL) {
 			return false
+		}
+		if a.s.ignoredURL(*op.URL) { // navigated to an ignored site: the tab leaves the session, keeping its last page
+			t.Closed = a.now
+			a.touchTab(t)
+			return true
 		}
 		if t.URL != "" && t.URL != *op.URL {
 			if t.Snapshot != nil {

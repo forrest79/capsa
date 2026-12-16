@@ -21,7 +21,7 @@ and a Chrome MV3 extension (desktop tab mirroring, snapshots). Specification: `S
 
 ## Architecture
 
-- `internal/store` — state in `state.json` (atomic writes) + `snapshots/{id}.html` (tabs and items share the embedded `Page` fields; `devices.go` `pageLocked`); operations (`ops.go`) with a global revision; changes since a revision; tombstones purged after `retentionDays`; devices (token hashes)
+- `internal/store` — state in `state.json` (atomic writes) + `snapshots/{id}.html` (tabs and items share the embedded `Page` fields; `devices.go` `pageLocked`); operations (`ops.go`) with a global revision; changes since a revision; tombstones purged after `retentionDays`; ignored sites (`ignored.go`: host names whose tabs are never synchronized); devices (token hashes)
 - `internal/mhtml` — MHTML (from `chrome.pageCapture`) → one self-contained HTML (data: URIs), sanitized with `x/net/html`
 - `internal/fetch` — HTTP client refusing non-public addresses (checked in the dialer, unless `allowPrivateNetworks`); `Page` downloads a page and inlines its CSS/images, then sanitizes it like a capture
 - `internal/feed` — RSS 2.0 / RSS 1.0 / Atom parsing (`encoding/xml`, any charset); `store/feeds.go` adds new entries on refresh (`POST /api/feeds/refresh`), dedupes by guid per feed, remembers the keys of the last fetch so purged entries never come back

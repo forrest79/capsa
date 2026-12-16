@@ -1,7 +1,7 @@
-// Settings: devices (revoke), theme, RSS (the group entries are saved to, OPML import), offline copies and storage on this device, logout.
+// Settings: devices (revoke), theme, ignored sites (remove), RSS (the group entries are saved to, OPML import), offline copies and storage on this device, logout.
 
 import { confirm, formatSize, h, toast } from '../dom.js';
-import { feeds, groups, pages, rssGroup, uuid } from '../shared/model.js';
+import { feeds, groups, ignoredSites, pages, rssGroup, uuid } from '../shared/model.js';
 import { opmlFeeds } from '../opml.js';
 import { offlineText } from './group.js';
 import { refresh } from './rss.js';
@@ -11,11 +11,13 @@ export const settingsView = {
     this.devices = h('div', {}, h('p', { class: 'muted' }, 'Loading…'));
     this.offline = h('p', { class: 'muted' });
     this.storage = h('p', { class: 'muted' });
+    this.ignored = h('div');
     this.rssGroup = h('select', { onchange: () => setRssGroup(ctx, this.rssGroup.value) });
     main.append(
       h('div', { class: 'toolbar' }, h('h2', {}, 'Settings')),
       h('section', { class: 'card' }, h('h3', {}, 'Devices'), this.devices),
       h('section', { class: 'card' }, h('h3', {}, 'Appearance'), themeButtons()),
+      h('section', { class: 'card' }, h('h3', {}, 'Ignored sites'), this.ignored),
       h('section', { class: 'card' }, h('h3', {}, 'RSS'),
         h('label', { class: 'field' }, 'Save entries to group', this.rssGroup), opmlButton(ctx)),
       h('section', { class: 'card' }, h('h3', {}, 'This device'), this.offline, this.storage,
@@ -26,6 +28,12 @@ export const settingsView = {
   },
 
   async update(ctx) {
+    const sites = ignoredSites(ctx.view());
+    this.ignored.replaceChildren(sites.length
+      ? h('ul', { class: 'list', 'aria-label': 'Ignored sites' }, sites.map((ig) => h('li', { class: 'row' },
+        h('span', { class: 'text' }, h('span', { class: 'title' }, ig.host)),
+        h('button', { 'aria-label': `Synchronize ${ig.host} again`, onclick: () => ctx.enqueue({ op: 'site.unignore', id: ig.id }) }, 'Remove'))))
+      : h('p', { class: 'muted' }, 'Tabs of an ignored site are not synchronized. Ignore a site from a tab’s ⋮ menu.'));
     const current = rssGroup(ctx.view());
     this.rssGroup.replaceChildren(h('option', { value: '' }, 'Choose when saving'),
       ...groups(ctx.view()).map((g) => h('option', { value: g.id }, g.name)));

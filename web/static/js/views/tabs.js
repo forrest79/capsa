@@ -1,8 +1,8 @@
 // The synchronized open tabs: sections per desktop device, filter, close (swipe or ×, with undo),
-// save offline on request (⋮, then 📄 reads the copy), select mode (close / save to group), add a URL, recently removed.
+// save offline on request (⋮, then 📄 reads the copy), ignore a site (⋮: its tabs are never synchronized), select mode (close / save to group), add a URL, recently removed.
 
 import { choose, favicon, h, openUrl, prompt, swipeRow, toast } from '../dom.js';
-import { domain, isSyncableUrl, recentlyClosed, savedOffline, tabSections, uuid } from '../shared/model.js';
+import { domain, hostOf, isIgnored, isSyncableUrl, recentlyClosed, savedOffline, tabSections, uuid } from '../shared/model.js';
 import { pickGroup, saveOps } from './pick.js';
 
 let filter = '';
@@ -81,11 +81,14 @@ function tabRow(ctx, t) {
   return row;
 }
 
+// A tab of an ignored site cannot be restored (until the site is removed from the ignored sites in Settings).
 function closedRow(ctx, t) {
+  const ignored = isIgnored(ctx.view(), t.url);
   return h('li', { class: 'row' },
     h('a', { class: 'main', href: t.url, target: '_blank', rel: 'noopener' },
-      favicon(t), h('span', { class: 'text' }, h('span', { class: 'title' }, t.title || t.url), h('span', { class: 'sub' }, domain(t.url)))),
-    h('button', { onclick: () => ctx.enqueue({ op: 'tab.restore', id: t.id }) }, 'Restore'));
+      favicon(t), h('span', { class: 'text' }, h('span', { class: 'title' }, t.title || t.url),
+        h('span', { class: 'sub' }, domain(t.url) + (ignored ? ' · ignored site' : '')))),
+    !ignored && h('button', { onclick: () => ctx.enqueue({ op: 'tab.restore', id: t.id }) }, 'Restore'));
 }
 
 function toggle(ctx, id) {
@@ -101,6 +104,7 @@ async function tabMenu(ctx, t) {
     { label: 'Save to group…', value: 'save' },
     { label: 'Copy link', value: 'copy' },
     { label: t.snapshot ? 'Capture again' : 'Save offline', value: 'capture' },
+    { label: 'Ignore this site', value: 'ignore' },
     { label: 'Close', value: 'close', danger: true },
   ].filter(Boolean));
   if (action === 'open') openUrl(t.url);
@@ -112,6 +116,20 @@ async function tabMenu(ctx, t) {
   if (action === 'save') saveTabs(ctx, [t.id]);
   if (action === 'copy') navigator.clipboard?.writeText(t.url).then(() => toast('Link copied'), () => {});
   if (action === 'close') closeTabs(ctx, [t.id]);
+  if (action === 'ignore') ignoreSite(ctx, t);
+}
+
+// Tabs of the site are never synchronized any more: its open tabs are removed (desktops keep them open, only
+// unlinked) and no new ones are added. Undone here, or in Settings.
+async function ignoreSite(ctx, t) {
+  const host = hostOf(t.url);
+  const closed = Object.values(ctx.view().tabs).filter((o) => !o.closed && hostOf(o.url) === host).map((o) => o.id);
+  const id = uuid();
+  await ctx.enqueue({ op: 'site.ignore', id, url: t.url });
+  toast(`${host} is ignored`, {
+    detail: 'Its tabs are not synchronized any more.',
+    action: { label: 'Undo', run: () => ctx.enqueue({ op: 'site.unignore', id }, ...closed.map((c) => ({ op: 'tab.restore', id: c }))) },
+  });
 }
 
 export async function closeTabs(ctx, ids) {

@@ -1,13 +1,14 @@
 // The extension's synchronization engine: sends the browser's tabs to the server, follows changes and removals
 // made elsewhere, lists the server's tabs that are not open here (opened only on request), pairs tabs again after
 // a browser start, captures page snapshots (of tabs saved offline and every page in a group), and performs the
-// popup's actions. Closing a tab removes it from the server, closing a window or the browser does not.
+// popup's actions. Closing a tab removes it from the server, closing a window or the browser does not. Tabs of
+// ignored sites (chosen in the web app) are never synchronized.
 //
 // Every browser event and every remote change is handled in one serialized queue, so the engine's own
 // actions (opening and closing tabs) are linked before their events are processed and never echo back.
 
 import { Sync, createClient } from '../shared/sync.js';
-import { groupItems, groups, isSyncableUrl, keptOffline, needsCapture, openTabs, pages, recentlyClosed, savedOffline, uuid } from '../shared/model.js';
+import { groupItems, groups, isIgnored, isSyncableUrl, keptOffline, needsCapture, openTabs, pages, recentlyClosed, savedOffline, uuid } from '../shared/model.js';
 import { faviconOf, matchTabs, missingFor, missingTabs, normalizeUrl, sameOrder, tabUpdate } from './mirror.js';
 
 const local = chrome.storage.local;
@@ -174,6 +175,14 @@ export class Engine {
     }
     const url = tab.url || tab.pendingUrl;
     if (!isSyncableUrl(url)) return;
+    if (isIgnored(this.sync.view(), url)) {
+      if (syncId) { // navigated to an ignored site: it leaves the session, the browser tab stays
+        this.links.delete(tabId);
+        await this.saveLinks();
+        await this.sync.enqueue({ op: 'tab.close', id: syncId });
+      }
+      return;
+    }
     let rec = syncId ? this.sync.view().tabs[syncId] : undefined;
     if (rec?.closed) return; // closed on another device: applyRemote closes it
     const win = await this.winOf(tab.windowId);
@@ -273,13 +282,16 @@ export class Engine {
         if (tabId !== undefined) {
           this.links.delete(tabId);
           await this.saveLinks();
-          await chrome.tabs.remove(tabId).catch(() => {});
+          // removed because its site is ignored (also when the browser tab got there first): only unlinked
+          const tab = await chrome.tabs.get(tabId).catch(() => null);
+          if (!isIgnored(view, rec.url) && !(tab && isIgnored(view, tab.url || tab.pendingUrl))) await chrome.tabs.remove(tabId).catch(() => {});
         }
       } else if (tabId !== undefined && rec.by !== this.config.deviceId && !this.sync.hasPending(id)) {
         const tab = await chrome.tabs.get(tabId).catch(() => null);
         if (tab && normalizeUrl(tab.url || tab.pendingUrl) !== normalizeUrl(rec.url)) await chrome.tabs.update(tabId, { url: rec.url });
       }
     }
+    if (changes.ignored?.length) await this.verify(); // tabs of a site no longer ignored are synchronized again
   }
 
   // Opens server tabs here, in the window mapped to their window, else in the last focused window; with
@@ -357,7 +369,7 @@ export class Engine {
       if (w.incognito || w.id === this.captureWindowId) continue;
       for (const t of w.tabs.sort((a, b) => a.index - b.index)) {
         const url = t.url || t.pendingUrl;
-        if (isSyncableUrl(url) && (this.config.includePinned || !t.pinned)) out.push({ id: t.id, windowId: w.id, url });
+        if (isSyncableUrl(url) && (this.config.includePinned || !t.pinned) && !isIgnored(this.sync.view(), url)) out.push({ id: t.id, windowId: w.id, url });
       }
     }
     return out;
