@@ -303,6 +303,21 @@ test('opmlFeeds', async () => {
   ]);
 });
 
+test('opmlDocument', async () => {
+  const { opmlDocument, opmlFeeds } = await import('../../web/static/js/opml.js');
+  const list = [
+    { url: 'https://a.cz/rss?x=1&y=2', name: 'A & <B> "č"', site: 'https://a.cz/' },
+    { url: 'http://b.cz/feed', name: 'B' },
+  ];
+  const doc = opmlDocument(list, new Date(Date.UTC(2026, 0, 2, 3, 4, 5)));
+  assert.match(doc, /^<\?xml version="1.0" encoding="UTF-8"\?>\n<opml version="2.0">/);
+  assert.match(doc, /<dateCreated>Fri, 02 Jan 2026 03:04:05 GMT<\/dateCreated>/);
+  assert.match(doc, /text="A &amp; &lt;B&gt; &quot;č&quot;" title="A &amp; &lt;B&gt; &quot;č&quot;" xmlUrl="https:\/\/a.cz\/rss\?x=1&amp;y=2" htmlUrl="https:\/\/a.cz\/"\/>/);
+  assert.doesNotMatch(doc, /xmlUrl="http:\/\/b.cz\/feed" htmlUrl/);
+  assert.deepEqual(opmlFeeds(doc), list.map(({ url, name }) => ({ url, name })));
+  assert.match(opmlDocument([]), /<body>\n {2}<\/body>/);
+});
+
 test('applyOps trims, limits and validates like ops.go', () => {
   const base = applyOps(emptyState(), [
     { op: 'tab.put', id: 'a', url: 'https://a.cz/', title: '  A  ', favicon: 'javascript:x', win: 'bad id!' },

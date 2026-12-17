@@ -1,4 +1,4 @@
-// OPML (feed list export of feed readers) → [{url, name}]. A small attribute parser, so it runs without a DOM
+// OPML (feed list export of feed readers) → [{url, name}], and the feeds → an OPML document for other readers. A small attribute parser, so it runs without a DOM
 // (also in the unit tests); nested outlines (folders) are flattened.
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -31,4 +31,24 @@ export function opmlFeeds(text) {
     feeds.push({ url, name: (a.title || a.text || '').trim() });
   }
   return feeds;
+}
+
+function escape(s) {
+  return String(s).replace(/[&<>"]/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot' }[c]};`);
+}
+
+// Returns an OPML 2.0 document of the feeds ([{url, name, site?}]), one flat outline per feed.
+export function opmlDocument(feeds, date = new Date()) {
+  const outlines = feeds.map((f) => `    <outline type="rss" text="${escape(f.name)}" title="${escape(f.name)}" xmlUrl="${escape(f.url)}"` +
+    (f.site ? ` htmlUrl="${escape(f.site)}"` : '') + '/>\n').join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head>
+    <title>Capsa feeds</title>
+    <dateCreated>${date.toUTCString()}</dateCreated>
+  </head>
+  <body>
+${outlines}  </body>
+</opml>
+`;
 }

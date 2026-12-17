@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { device, login, main, pages, swipe, unique } from './helpers.js';
 
 let web;
@@ -205,7 +206,7 @@ test('Refresh is enabled once online when the app opens on RSS', async ({ page }
   await expect(main(page).getByRole('button', { name: 'Refresh' })).toBeEnabled();
 });
 
-test('import OPML in Settings, rename and delete a feed', async ({ page }) => {
+test('import OPML in Settings, export it in Feeds, rename and delete a feed', async ({ page }) => {
   const a = unique('opa');
   const b = unique('opb');
   const opml = `<?xml version="1.0"?><opml version="2.0"><body><outline text="Folder">` +
@@ -223,6 +224,14 @@ test('import OPML in Settings, rename and delete a feed', async ({ page }) => {
   const list = main(page).getByRole('list', { name: 'Feeds' });
   await expect(list).toContainText('First & one');
   await expect(list).toContainText('Second');
+
+  const download = page.waitForEvent('download');
+  await main(page).getByRole('button', { name: 'Export OPML' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('capsa-feeds.opml');
+  const exported = await readFile(await file.path(), 'utf8');
+  expect(exported).toContain(`text="First &amp; one" title="First &amp; one" xmlUrl="${web.feed(a, [])}"`);
+  expect(exported).toContain(`xmlUrl="${web.feed(b, [])}"`);
 
   await page.getByRole('button', { name: 'Actions for Second' }).click();
   await page.getByRole('button', { name: 'Rename' }).click();
