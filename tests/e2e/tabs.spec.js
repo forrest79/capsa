@@ -82,6 +82,17 @@ test('ignore a site from the tab menu: its tabs leave, undo, remove it in Settin
   await expect(list.getByText(`Mail ${a}`)).toHaveCount(0);
   await expect(list.getByText(`Mail ${b}`)).toHaveCount(0);
   await expect(list.getByText(`Other ${other}`)).toBeVisible();
+
+  // undo brings the tabs back (right away: the toast is gone after 5 s)
+  await page.locator('.toast', { hasText: `${site}.example is ignored` }).getByRole('button', { name: 'Undo' }).click();
+  await expect(list.getByText(`Mail ${a}`)).toBeVisible();
+  await expect(list.getByText(`Mail ${b}`)).toBeVisible();
+  await expect.poll(async () => (await desk.state()).ignored.filter((ig) => ig.host === `${site}.example` && !ig.deleted).length).toBe(0);
+
+  // ignored again: stored on the server, its tabs removed
+  await page.getByRole('button', { name: `More actions for Mail ${a}` }).click();
+  await page.getByRole('button', { name: 'Ignore this site' }).click();
+  await expect(list.getByText(`Mail ${a}`)).toHaveCount(0);
   await expect.poll(async () => (await desk.state()).ignored.filter((ig) => ig.host === `${site}.example` && !ig.deleted).length).toBe(1);
   await expect.poll(async () => (await desk.tab(b)).closed).toBeGreaterThan(0);
   // no new tab of the site; removed ones cannot be restored
@@ -91,16 +102,7 @@ test('ignore a site from the tab menu: its tabs leave, undo, remove it in Settin
   await expect(removed).toContainText('ignored site');
   await expect(removed.getByRole('button', { name: 'Restore' })).toHaveCount(0);
 
-  // undo brings the tabs back
-  await page.locator('.toast', { hasText: `${site}.example is ignored` }).getByRole('button', { name: 'Undo' }).click();
-  await expect(list.getByText(`Mail ${a}`)).toBeVisible();
-  await expect(list.getByText(`Mail ${b}`)).toBeVisible();
-  await expect.poll(async () => (await desk.state()).ignored.filter((ig) => ig.host === `${site}.example` && !ig.deleted).length).toBe(0);
-
-  // ignored again, then removed in Settings: the site's tabs are synchronized again
-  await page.getByRole('button', { name: `More actions for Mail ${a}` }).click();
-  await page.getByRole('button', { name: 'Ignore this site' }).click();
-  await expect(list.getByText(`Mail ${a}`)).toHaveCount(0);
+  // removed in Settings: the site's tabs are synchronized again
   await page.locator('#settings').click();
   const ignored = main(page).getByRole('list', { name: 'Ignored sites' });
   await expect(ignored.getByText(`${site}.example`)).toBeVisible();
