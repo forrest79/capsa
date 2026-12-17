@@ -32,7 +32,7 @@ const ctx = {
 
 let current = null; // {view, key}
 let online = false; // last rendered connection state
-let area = 'tabs'; // 'tabs', 'bookmarks' or 'rss': the bottom navigation shown (Settings, common to all, keeps the current one)
+let area = 'tabs'; // 'tabs', 'bookmarks' or 'rss': the bottom navigation shown (History and Settings, common to all, keep the current one)
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
@@ -83,6 +83,7 @@ async function start() {
   document.getElementById('login').hidden = true;
   document.getElementById('areas').hidden = false;
   document.getElementById('settings').hidden = false;
+  document.getElementById('history').hidden = !ctx.features.history;
   document.querySelector('.brand').hidden = true;
   ctx.offline = await new OfflineSnapshots(() => render()).load();
   const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws`;
@@ -140,17 +141,17 @@ function render() {
   if (!ctx.sync) return;
   const r = route();
   const section = { group: 'groups', read: 'groups', share: 'tabs' }[r.key.split('/')[0]] || r.key;
-  if (section !== 'settings') area = { tabs: 'tabs', rss: 'rss', feeds: 'rss' }[section] || 'bookmarks';
+  const common = section === 'settings' || section === 'history'; // the top bar icons, common to all areas: no area is underlined
+  if (!common) area = { tabs: 'tabs', rss: 'rss', feeds: 'rss' }[section] || 'bookmarks';
   let shown = 0;
   for (const a of document.querySelectorAll('#nav a')) {
     a.classList.toggle('active', a.dataset.section === section);
-    a.hidden = Boolean(a.dataset.area) && a.dataset.area !== area || Boolean(a.dataset.feature) && !ctx.features[a.dataset.feature];
+    a.hidden = a.dataset.area !== area;
     if (!a.hidden) shown++;
   }
-  document.getElementById('nav').hidden = shown < 2; // a single section (Tabs, Groups without History) needs no bottom navigation
-  const settings = section === 'settings'; // the top bar gear, common to all areas: no area is underlined
-  for (const a of document.querySelectorAll('#areas a, #settings')) {
-    const active = a.id === 'settings' ? settings : !settings && a.dataset.area === area;
+  document.getElementById('nav').hidden = shown < 2; // a single section (Tabs, Groups) needs no bottom navigation
+  for (const a of document.querySelectorAll('#areas a, .topicon')) {
+    const active = a.classList.contains('topicon') ? a.id === section : !common && a.dataset.area === area;
     a.classList.toggle('active', active);
     if (active) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -172,6 +173,7 @@ function showLogin() {
   document.getElementById('nav').hidden = true;
   document.getElementById('areas').hidden = true;
   document.getElementById('settings').hidden = true;
+  document.getElementById('history').hidden = true;
   main.replaceChildren();
   const section = document.getElementById('login');
   const form = document.getElementById('login-form');

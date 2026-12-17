@@ -138,10 +138,13 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; min-hei
 .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .status.online::before { background: var(--ok); }
 .status.offline::before { background: var(--warn); }
-.settings { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin-right: -0.5rem; border-radius: 6px; color: var(--muted); }
-.settings:hover { background: var(--bg-hover); color: var(--fg); }
-.settings.active { color: var(--accent); }
-.settings svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+/* Top bar icons (History, Settings): pages common to all areas */
+.topicon { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 6px; color: var(--muted); }
+.topicon + .topicon { margin-left: -0.75rem; }
+.topicon:last-child { margin-right: -0.5rem; }
+.topicon:hover { background: var(--bg-hover); color: var(--fg); }
+.topicon.active { color: var(--accent); }
+.topicon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 
 main { max-width: 768px; margin: 0 auto; padding: 1rem 1rem 1.5rem; }
 

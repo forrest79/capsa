@@ -15,8 +15,10 @@ test('history: closed tabs and deleted pages are found and can be sent to tabs a
   await desk.ops({ op: 'tab.close', id: t }, { op: 'item.delete', id: `${g}-i` });
 
   await login(page);
-  await page.getByRole('navigation', { name: 'Areas' }).getByRole('link', { name: 'Bookmarks' }).click();
-  await page.locator('#nav').getByRole('link', { name: 'History' }).click();
+  await expect(page.locator('#nav')).toBeHidden(); // Tabs has a single page
+  await page.getByRole('link', { name: 'History' }).click(); // the clock icon in the top bar
+  await expect(page.locator('#history')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'Areas' }).getByRole('link', { name: 'Tabs' })).not.toHaveAttribute('aria-current', 'page');
   const search = page.getByLabel('Search history');
   const list = main(page).getByRole('list', { name: 'History' });
   await search.fill(t);
