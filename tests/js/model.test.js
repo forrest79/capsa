@@ -138,11 +138,11 @@ test('tab sections and recently closed', () => {
     tabs: [tab('a', { win: 'w1', pos: 2 }), tab('b', { win: 'w2', pos: 1 }), tab('c', { pos: 3 }), tab('d', { win: 'unknown', pos: 4 }),
       tab('e', { win: 'w3', pos: 1 }), tab('f', { win: 'w4', pos: 5 }), tab('x', { closed: 10 }), tab('y', { closed: 20 })],
   });
-  // one section per device, in the order of its first window; tabs of all its windows together
+  // one section per device, in the order of its first window; tabs of all its windows together; from the phone last
   assert.deepEqual(tabSections(s, { pc: 'Chrome on Windows', laptop: 'Chrome on Linux' }).map((x) => [x.id, x.name, x.tabs.map((t) => t.id)]), [
-    ['', 'From phone', ['c', 'd']], ['pc', 'Chrome on Windows', ['e', 'a']], ['laptop', 'Chrome on Linux', ['b']], ['revoked', 'Desktop', ['f']],
+    ['pc', 'Chrome on Windows', ['e', 'a']], ['laptop', 'Chrome on Linux', ['b']], ['revoked', 'Desktop', ['f']], ['', 'From phone', ['c', 'd']],
   ]);
-  assert.deepEqual(tabSections(s).map((x) => x.name), ['From phone', 'Desktop', 'Desktop', 'Desktop']);
+  assert.deepEqual(tabSections(s).map((x) => x.name), ['Desktop', 'Desktop', 'Desktop', 'From phone']);
   assert.equal(openTabs(s).length, 6);
   assert.deepEqual(recentlyClosed(s).map((t) => t.id), ['y', 'x']);
 });
