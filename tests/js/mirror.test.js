@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { faviconOf, matchTabs, missingFor, missingTabs, normalizeUrl, sameOrder, tabUpdate } from '../../extension/lib/mirror.js';
+import { faviconOf, matchTabs, missingFor, missingSections, missingTabs, normalizeUrl, sameOrder, tabUpdate } from '../../extension/lib/mirror.js';
 
 const L = (id, windowId, url) => ({ id, windowId, url });
 const R = (id, url, win = '') => ({ id, url, win });
@@ -80,4 +80,16 @@ test('missingFor: the same URL (without the fragment), preferably of the same wi
   assert.equal(missingFor(missing, 'https://x.cz/#a', 'W2').id, 'x2');
   assert.equal(missingFor(missing, 'https://x.cz/', 'W3').id, 'x1');
   assert.equal(missingFor(missing, 'https://z.cz/', 'W1'), undefined);
+});
+
+test('missingSections lists the tabs not open here per device, the phone last', () => {
+  const tab = (id, win, pos) => ({ id, url: `https://${id}.cz/`, win, pos, created: 1, closed: 0 });
+  const state = {
+    windows: { w1: { id: 'w1', pos: 0, by: 'here' }, w2: { id: 'w2', pos: 1, by: 'laptop' } },
+    tabs: {},
+  };
+  const missing = [tab('p', '', 0), tab('b', 'w2', 2), tab('a', 'w2', 1)];
+  assert.deepEqual(missingSections(state, missing, { laptop: 'Laptop' }).map((s) => [s.name, s.tabs.map((t) => t.id)]),
+    [['Laptop', ['a', 'b']], ['From phone', ['p']]]);
+  assert.deepEqual(missingSections(state, [], {}), []);
 });

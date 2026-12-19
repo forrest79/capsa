@@ -1,6 +1,6 @@
 // Pure functions of tab mirroring (no chrome.* calls), unit tested in tests/js/mirror.test.js.
 
-import { isSyncableUrl } from '../shared/model.js';
+import { isSyncableUrl, tabSections } from '../shared/model.js';
 
 // URLs are matched without the #fragment (pages change it while they are used).
 export function normalizeUrl(url) {
@@ -70,6 +70,11 @@ export function matchTabs(local, remote) {
 // Open server tabs ([{id, url, win, pinned}]) that are not open in this browser (linked: the synced ids of its tabs).
 export function missingTabs(open, linked, includePinned) {
   return open.filter((r) => !linked.has(r.id) && (includePinned || !r.pinned));
+}
+
+// The tabs not open here (missingTabs) in sections per device, the phone's last (tabSections): the new tab page's list.
+export function missingSections(state, missing, devices) {
+  return tabSections({ ...state, tabs: Object.fromEntries(missing.map((t) => [t.id, t])) }, devices);
 }
 
 // The missing server tab a new local tab shows (the same URL), preferably one of its window; undefined when none.

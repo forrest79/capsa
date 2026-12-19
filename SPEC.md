@@ -163,7 +163,17 @@ A second desktop computer merges the same way and shares the same session: the t
 - Recently removed: *Restore* (it is opened here too)
 - Link to the web app
 
-Context menu on pages and links: *Save to group ▸ (groups…, New group…)*; *New group…* opens the popup to ask for the name.
+Context menu on pages and links: *Save to group ▸ (groups…, New group…)*; *New group…* opens the popup to ask for the name. *Add to speed dial* adds the page (or the link) as a tile.
+
+### New tab page
+
+The extension replaces the browser's new tab page (`chrome_url_overrides`). It is drawn from the extension's local state (works offline) and follows every change at once.
+
+- Header: *Capsa* opens the web app, the connection status, *Options*; *Set up* when not connected
+- **Speed dial**: the tiles (icon and title; a click opens the page in this tab). *Add* and ✎ (edit) open a dialog: URL (`https://` is added when missing; web pages only), title (empty = the domain), icon URL (empty = the page's icon; an icon that fails to load is replaced by the icon the browser has for the page, through the `favicon` permission); *Delete* in the edit dialog. Tiles are reordered by dragging (`dial.put pos`, between the neighbours)
+- Two columns (one on a narrow window):
+  - **Other tabs**: the tabs not open in this browser, in sections per device (named from `GET /api/devices`), the phone's last. A click opens the tab in this tab, which takes the server tab over (no duplicate); with a modifier key the browser opens a new tab, which takes it over by its URL
+  - **Groups**: collapsible (remembered), with their pages as links; *Open all* opens the pages in new tabs
 
 ### Snapshots (capture)
 

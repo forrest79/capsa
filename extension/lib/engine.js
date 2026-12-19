@@ -1,15 +1,15 @@
 // The extension's synchronization engine: sends the browser's tabs to the server, follows changes and removals
 // made elsewhere, lists the server's tabs that are not open here (opened only on request), pairs tabs again after
 // a browser start, captures page snapshots (of tabs saved offline and every page in a group), and performs the
-// popup's actions. Closing a tab removes it from the server, closing a window or the browser does not. Tabs of
+// popup's actions and those of the new tab page (speed dial, tabs not open here, groups). Closing a tab removes it from the server, closing a window or the browser does not. Tabs of
 // ignored sites (chosen in the web app) are never synchronized.
 //
 // Every browser event and every remote change is handled in one serialized queue, so the engine's own
 // actions (opening and closing tabs) are linked before their events are processed and never echo back.
 
 import { Sync, createClient } from '../shared/sync.js';
-import { groupItems, groups, isIgnored, isSyncableUrl, keptOffline, needsCapture, openTabs, pages, recentlyClosed, savedOffline, uuid } from '../shared/model.js';
-import { faviconOf, matchTabs, missingFor, missingTabs, normalizeUrl, sameOrder, tabUpdate } from './mirror.js';
+import { dials, groupItems, groups, isIgnored, isSyncableUrl, keptOffline, needsCapture, openTabs, pages, recentlyClosed, savedOffline, uuid } from '../shared/model.js';
+import { faviconOf, matchTabs, missingFor, missingSections, missingTabs, normalizeUrl, sameOrder, tabUpdate } from './mirror.js';
 
 const local = chrome.storage.local;
 const session = chrome.storage.session; // cleared when the browser (or the extension) restarts
@@ -46,6 +46,8 @@ export class Engine {
     this.captureWindowId = null;
     this.captureReady = Promise.resolve();
     this.updateTimers = new Map();
+    this.devices = null; // device id → name (GET /api/devices), for the new tab page
+    this.askedDevices = new Set();
   }
 
   // Runs fn after everything queued before it; errors are logged, never break the queue.
@@ -552,7 +554,8 @@ export class Engine {
     this.links.clear();
     this.winLinks.clear();
     await this.saveLinks();
-    await local.remove(['sync.state', 'sync.outbox', 'attempts']);
+    await local.remove(['sync.state', 'sync.outbox', 'attempts', 'devices']);
+    this.devices = null;
     await this.saveConfig({ token: '', deviceId: '' });
     this.onChanged(this);
   }
@@ -662,6 +665,52 @@ export class Engine {
       const w = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
       for (const url of urls) await chrome.tabs.create({ windowId: w.id, url, active: false });
     }
+  }
+
+  // Opens a tab not open here (id) in the browser tab tabId (the new tab page showing the list).
+  async openHere(id, tabId) {
+    const rec = this.sync.view().tabs[id];
+    if (!rec || rec.closed || this.tabIdOf(id) !== undefined) return;
+    this.links.set(tabId, id);
+    await this.saveLinks();
+    await chrome.tabs.update(tabId, { url: rec.url });
+  }
+
+  // Adds a page to the speed dial (the context menu).
+  async addDial({ url, title }) {
+    if (!isSyncableUrl(url)) throw new Error('Only web pages can be added.');
+    await this.sync.enqueue({ op: 'dial.put', id: uuid(), url, title: title || '' });
+  }
+
+  // Names of the devices (this one's from the config); unknown ids are asked for in the background, once.
+  async deviceNames(ids) {
+    if (!this.devices) this.devices = (await local.get('devices')).devices || {};
+    const unknown = ids.filter((id) => id && id !== this.config.deviceId && !(id in this.devices) && !this.askedDevices.has(id));
+    if (unknown.length && this.client) {
+      unknown.forEach((id) => this.askedDevices.add(id));
+      this.client.request('GET', '/api/devices').then(async (list) => {
+        this.devices = Object.fromEntries(list.map((d) => [d.id, d.name]));
+        await local.set({ devices: this.devices });
+        this.changed();
+      }, () => unknown.forEach((id) => this.askedDevices.delete(id))); // offline: asked again next time
+    }
+    return { ...this.devices, [this.config.deviceId]: this.config.deviceName };
+  }
+
+  // What the new tab page shows: the speed dial, the tabs not open here per device, the groups with their pages.
+  async newTab() {
+    const view = this.sync?.view();
+    const base = { configured: this.configured(), server: this.config.server, paused: this.config.paused, status: this.sync ? this.sync.status() : null };
+    if (!view) return { ...base, dials: [], sections: [], groups: [] };
+    const page = ({ id, url, title, favicon }) => ({ id, url, title, favicon });
+    const missing = this.missing();
+    const names = await this.deviceNames(Object.values(view.windows).map((w) => w.by));
+    return {
+      ...base,
+      dials: dials(view).map(({ id, url, title, icon, pos }) => ({ id, url, title, icon, pos })),
+      sections: missingSections(view, missing, names).map((s) => ({ name: s.name, tabs: s.tabs.map(page) })),
+      groups: groups(view).map((g) => ({ id: g.id, name: g.name, items: groupItems(view, g.id).map(page) })),
+    };
   }
 
   // A summary for the popup.

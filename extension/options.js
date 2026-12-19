@@ -1,11 +1,6 @@
 // Options: connect to the server (login), settings, disconnect.
 
-const $ = (id) => document.getElementById(id);
-const send = async (msg) => {
-  const res = await chrome.runtime.sendMessage(msg);
-  if (res?.error) throw new Error(res.error);
-  return res;
-};
+import { $, send } from './lib/page.js';
 
 async function render() {
   const { configured, config } = await send({ type: 'summary' });

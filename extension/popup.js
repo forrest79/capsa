@@ -1,24 +1,7 @@
 // Popup: status, the current tab (save offline, delete), tabs not open in this browser (open, delete), save tabs to
 // a group, groups (open, captured pages), recently removed tabs, pause.
 
-const $ = (id) => document.getElementById(id);
-const send = async (msg) => {
-  const res = await chrome.runtime.sendMessage(msg);
-  if (res?.error) throw new Error(res.error);
-  return res;
-};
-
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k in el) el[k] = v;
-    else el.setAttribute(k, v);
-  }
-  el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
-  return el;
-}
+import { $, h, send } from './lib/page.js';
 
 let summary = null;
 

@@ -41,7 +41,7 @@ const browserTabs = (sw) => sw.evaluate(async () => (await chrome.tabs.query({})
 const urls = async (sw) => (await browserTabs(sw)).map((t) => t.url);
 
 // Tests share the server: every test starts with an empty session (a new browser would list all its tabs),
-// no groups nor pages (the extension would capture them) and no ignored sites.
+// no groups nor pages (the extension would capture them), no ignored sites and an empty speed dial.
 async function emptySession() {
   const desk = await device('Phone');
   const st = await desk.state();
@@ -50,6 +50,7 @@ async function emptySession() {
     ...st.groups.filter((g) => !g.deleted).map((g) => ({ op: 'group.delete', id: g.id })),
     ...st.items.filter((i) => !i.deleted).map((i) => ({ op: 'item.delete', id: i.id })),
     ...st.ignored.filter((ig) => !ig.deleted).map((ig) => ({ op: 'site.unignore', id: ig.id })),
+    ...st.dials.filter((d) => !d.deleted).map((d) => ({ op: 'dial.delete', id: d.id })),
   ];
   if (ops.length) await desk.ops(...ops);
   return desk;
@@ -431,6 +432,87 @@ test('popup lists groups and saves to a new group', async ({ context, sw }) => {
     return g ? st.items.filter((i) => i.group === g.id).map((i) => i.url) : [];
   }).toContain(`https://${s}.example/`);
   await expect(popup.locator('#groups').getByText(name)).toBeVisible();
+});
+
+test('new tab page: the speed dial is synchronized and edited, tabs not open here are opened in it, groups are listed', async ({ context, sw }) => {
+  const desk = await emptySession();
+  const ext = await connect(context, sw);
+  const laptop = await device(unique('Laptop'));
+  const [d, lt, p, g, it, win] = ['dial', 'lt', 'ph', 'g', 'it', 'w'].map(unique);
+  await laptop.ops({ op: 'window.put', id: win }, { op: 'tab.put', id: lt, url: `https://${lt}.example/`, title: `Laptop ${lt}`, win });
+  await desk.ops(
+    { op: 'dial.put', id: d, url: `https://${d}.example/`, title: `Dial ${d}` },
+    { op: 'tab.put', id: p, url: `https://${p}.example/`, title: `Phone ${p}`, win: '' },
+    { op: 'group.put', id: g, name: `Group ${g}`, onlineOnly: true }, // nothing to capture
+    { op: 'item.put', id: it, group: g, url: `https://${it}.example/`, title: `Item ${it}` },
+  );
+  await expect.poll(async () => (await missing(sw)).length).toBe(2);
+
+  // the page replaces the browser's new tab page
+  const page = await context.newPage();
+  await page.goto('chrome://newtab/');
+  await expect(page).toHaveTitle('New tab');
+  await expect(page.getByRole('link', { name: `Dial ${d}` })).toHaveAttribute('href', `https://${d}.example/`);
+  await expect(page.getByRole('link', { name: 'Capsa' })).toHaveAttribute('href', BASE + '/');
+  // other tabs per device (named), the phone's last; groups collapsed until opened, Open all opens their pages
+  await expect(page.locator('#sections h3')).toHaveText([`${laptop.info.name} · 1`, 'From phone · 1']);
+  await expect(page.getByRole('link', { name: `Item ${it}` })).toBeHidden();
+  await page.getByText(`Group ${g}`).click();
+  await expect(page.getByRole('link', { name: `Item ${it}` })).toBeVisible();
+  await page.getByRole('button', { name: `Open all pages of Group ${g}` }).click();
+  await expect.poll(() => urls(sw)).toContain(`https://${it}.example/`);
+
+  // a tab not open here opens in this tab, which takes the server tab over
+  await page.getByRole('link', { name: `Phone ${p}` }).click();
+  await expect(page).toHaveURL(`https://${p}.example/`);
+  await expect.poll(async () => (await desk.tab(p)).win).not.toBe('');
+  expect(await missing(sw)).toEqual([`https://${lt}.example/`]);
+  expect((await desk.state()).tabs.filter((t) => t.url === `https://${p}.example/` && !t.closed)).toHaveLength(1);
+
+  // adding a tile (the address without https://); an address that is not a web page is refused
+  await page.goto(`chrome-extension://${ext}/newtab.html`);
+  await page.getByTitle('Add a page to the speed dial').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('URL', { exact: true }).fill('ftp://files.example/');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('Enter the address of a web page')).toBeVisible();
+  const n = unique('new');
+  await dialog.getByLabel('URL', { exact: true }).fill(`${n}.example/`);
+  await dialog.getByLabel('Title').fill(`New ${n}`);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  const live = async () => (await desk.state()).dials.filter((x) => !x.deleted).sort((a, b) => a.pos - b.pos);
+  await expect.poll(async () => (await live()).map((x) => x.title)).toEqual([`Dial ${d}`, `New ${n}`]);
+  const added = (await live())[1];
+  expect(added.url).toBe(`https://${n}.example/`);
+
+  // dragged before the first tile
+  const tile = (name) => page.locator('#dials .tile', { hasText: name });
+  await tile(`New ${n}`).dragTo(tile(`Dial ${d}`), { targetPosition: { x: 5, y: 50 } });
+  await expect.poll(async () => (await live()).map((x) => x.id)).toEqual([added.id, d]);
+  await expect(page.locator('#dials .tile-title')).toHaveText([`New ${n}`, `Dial ${d}`, 'Add']);
+
+  // an icon URL; one that fails to load falls back to the page's icon from the browser
+  await page.getByRole('button', { name: `Edit Dial ${d}` }).click();
+  await expect(dialog.getByLabel('Title')).toHaveValue(`Dial ${d}`);
+  await dialog.getByLabel('Icon URL').fill('https://icons.example/broken.png');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(async () => (await desk.state()).dials.find((x) => x.id === d).icon).toBe('https://icons.example/broken.png');
+  await expect(tile(`Dial ${d}`).locator('img')).toHaveAttribute('src', new RegExp(`^chrome-extension://${ext}/_favicon/`));
+
+  // deleted
+  await page.getByRole('button', { name: `Edit New ${n}` }).click();
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await expect(tile(`New ${n}`)).toBeHidden();
+  await expect.poll(async () => (await live()).map((x) => x.id)).toEqual([d]);
+
+  // changes made elsewhere show up at once; the context menu adds the page
+  await desk.ops({ op: 'dial.put', id: d, title: `Renamed ${d}` });
+  await expect(page.getByRole('link', { name: `Renamed ${d}` })).toBeVisible();
+  const c = unique('ctx');
+  await sw.evaluate((url) => engine.addDial({ url, title: 'From the menu' }), `https://${c}.example/`);
+  await expect(page.getByRole('link', { name: 'From the menu' })).toBeVisible();
+  await expect.poll(async () => (await live()).map((x) => x.url)).toEqual([`https://${d}.example/`, `https://${c}.example/`]);
 });
 
 test('browser restart: the session survives quitting, Open all brings the tabs back without duplicates', async ({ dir }) => {

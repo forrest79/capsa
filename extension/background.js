@@ -7,7 +7,7 @@ import { updateMenus, onMenuClicked } from './lib/menus.js';
 const engine = new Engine({
   onChanged: (e) => {
     updateMenus(e);
-    chrome.runtime.sendMessage({ type: 'changed' }).catch(() => {}); // an open popup refreshes
+    chrome.runtime.sendMessage({ type: 'changed' }).catch(() => {}); // an open popup or new tab page refreshes
   },
 });
 globalThis.engine = engine; // for debugging in the service worker console (and the end-to-end tests)
@@ -41,7 +41,7 @@ chrome.alarms.onAlarm.addListener(() => ready.then(() => {
 
 chrome.contextMenus.onClicked.addListener((info, tab) => ready.then(() => onMenuClicked(engine, info, tab)));
 
-// Messages from the popup and the options page: {type, ...} → result or {error}.
+// Messages from the popup, the options page and the new tab page: {type, ...} → result or {error}.
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   if (msg.type === 'changed') return false;
   ready.then(() => handle(msg)).then((result) => respond(result ?? {}), (e) => respond({ error: e.message || String(e) }));
@@ -76,6 +76,10 @@ async function handle(msg) {
     case 'deleteTab': needSync(); return engine.queue(() => engine.deleteTab(msg.id));
     case 'deleteCurrentTab': needSync(); return engine.queue(() => engine.deleteCurrentTab());
     case 'restore': needSync(); return engine.queue(() => engine.restoreTab(msg.id));
+    case 'newTab': return engine.newTab();
+    case 'openHere': needSync(); return engine.queue(() => engine.openHere(msg.id, msg.tabId));
+    case 'dialPut': needSync(); return engine.sync.enqueue({ ...msg.dial, op: 'dial.put', id: msg.dial.id || crypto.randomUUID() });
+    case 'dialDelete': needSync(); return engine.sync.enqueue({ op: 'dial.delete', id: msg.id });
     default: throw new Error('unknown message ' + msg.type);
   }
 }

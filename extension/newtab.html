@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New tab</title>
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="newtab.css">
+<script type="module" src="newtab.js"></script>
+</head>
+<body class="newtab">
+<header>
+  <h1><a id="app" title="Open the Capsa web app">Capsa</a></h1>
+  <span id="status" class="status" role="status"></span>
+  <button id="options" class="link">Options</button>
+</header>
+
+<main>
+  <section id="setup" hidden>
+    <p>Connect the extension to your Capsa server.</p>
+    <button id="open-options" class="primary">Set up</button>
+  </section>
+
+  <div id="content" hidden>
+    <section aria-label="Speed dial">
+      <div id="dials" class="dials"></div>
+    </section>
+    <div class="columns">
+      <section aria-labelledby="tabs-title">
+        <h2 id="tabs-title">Other tabs</h2>
+        <div id="sections"></div>
+      </section>
+      <section aria-labelledby="groups-title">
+        <h2 id="groups-title">Groups</h2>
+        <div id="groups"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<dialog id="dial-dialog" aria-labelledby="dial-title">
+  <form id="dial-form">
+    <h2 id="dial-title"></h2>
+    <label>URL <input name="url" inputmode="url" placeholder="https://" autocomplete="off" required></label>
+    <label>Title <input name="title" placeholder="The domain when empty"></label>
+    <label>Icon URL <input name="icon" inputmode="url" placeholder="The page's icon when empty" autocomplete="off"></label>
+    <p id="dial-error" class="error" role="status"></p>
+    <div class="row">
+      <button type="button" id="dial-delete">Delete</button>
+      <span class="grow"></span>
+      <button type="button" id="dial-cancel">Cancel</button>
+      <button class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>
