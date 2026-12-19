@@ -527,6 +527,19 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   await page.reload();
   await expect(tile(`Big ${big}`).locator('img')).toHaveAttribute('src', `https://${big}.example/touch.png`);
   expect(fetched).toBe(1);
+
+  // a list longer than the window scrolls inside its box, the page does not scroll
+  await page.setViewportSize({ width: 1000, height: 500 });
+  const many = Array.from({ length: 30 }, (_, i) => unique('many' + i));
+  await desk.ops(...many.map((m) => ({ op: 'tab.put', id: m, url: `https://${m}.example/`, title: `Many ${m}`, win: '' })));
+  await expect(page.locator('#sections li')).toHaveCount(31);
+  const sizes = await page.evaluate(() => {
+    const list = document.getElementById('sections');
+    return { page: document.scrollingElement.scrollHeight, window: innerHeight, list: list.scrollHeight, box: list.clientHeight, bottom: list.closest('section').getBoundingClientRect().bottom };
+  });
+  expect(sizes.page).toBeLessThanOrEqual(sizes.window);
+  expect(sizes.list).toBeGreaterThan(sizes.box);
+  expect(sizes.bottom).toBeLessThanOrEqual(sizes.window);
 });
 
 test('browser restart: the session survives quitting, Open all brings the tabs back without duplicates', async ({ dir }) => {
