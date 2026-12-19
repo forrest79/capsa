@@ -15,6 +15,14 @@ body.newtab { height: 100vh; display: flex; flex-direction: column; overflow: hi
   border-radius: 8px; box-shadow: var(--shadow-sm); min-height: 112px; padding: 0; font-weight: 400;
 }
 .tile:hover { border-color: var(--accent-emphasis); background: var(--bg); }
+div.tile { cursor: grab; }
+.tile.dragging { opacity: 0.4; }
+/* where a dragged tile lands: a line in the gap before or after the tile */
+.tile.drop-before::before, .tile.drop-after::after {
+  content: ""; position: absolute; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; background: var(--accent-emphasis);
+}
+.tile.drop-before::before { left: calc(-0.5rem - 2px); }
+.tile.drop-after::after { right: calc(-0.5rem - 2px); }
 .tile a, button.tile { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; padding: 0.75rem 0.5rem; color: var(--fg); text-decoration: none; min-width: 0; }
 .tile-icon { width: 48px; height: 48px; display: grid; place-items: center; font-size: 28px; color: var(--muted); }
 .tile-icon img { width: 48px; height: 48px; object-fit: contain; }

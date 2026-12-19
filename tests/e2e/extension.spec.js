@@ -491,6 +491,19 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   await tile(`New ${n}`).dragTo(tile(`Dial ${d}`), { targetPosition: { x: 5, y: 50 } });
   await expect.poll(async () => (await live()).map((x) => x.id)).toEqual([added.id, d]);
   await expect(page.locator('#dials .tile-title')).toHaveText([`New ${n}`, `Dial ${d}`, 'Add']);
+  // dropped on Add: last
+  await tile(`New ${n}`).dragTo(page.getByTitle('Add a page to the speed dial'));
+  await expect.poll(async () => (await live()).map((x) => x.id)).toEqual([d, added.id]);
+  await expect(page.locator('.drop-before, .drop-after, .dragging')).toHaveCount(0);
+  // Move left / Move right in the edit dialog, which stays open
+  await page.getByRole('button', { name: `Edit New ${n}` }).click();
+  await expect(dialog.getByRole('button', { name: 'Move right' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Move left' }).click();
+  await expect.poll(async () => (await live()).map((x) => x.id)).toEqual([added.id, d]);
+  await expect(dialog.getByRole('button', { name: 'Move left' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Move right' })).toBeEnabled();
+  await expect(page.locator('#dials .tile-title')).toHaveText([`New ${n}`, `Dial ${d}`, 'Add']);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
 
   // an icon URL; one that fails to load falls back to the page's icon from the browser
   await page.getByRole('button', { name: `Edit Dial ${d}` }).click();

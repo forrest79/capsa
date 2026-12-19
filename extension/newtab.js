@@ -86,8 +86,10 @@ async function render() {
 
 function renderDials() {
   $('dials').replaceChildren(...data.dials.map(tile),
-    h('button', { class: 'tile add', title: 'Add a page to the speed dial', onclick: () => openDialog(null) },
-      h('span', { class: 'tile-icon' }, '+'), h('span', { class: 'tile-title' }, 'Add')));
+    h('button', {
+      class: 'tile add', title: 'Add a page to the speed dial', onclick: () => openDialog(null),
+      ...dropTarget(() => null, () => 'drop-before'), // a tile dropped here goes last
+    }, h('span', { class: 'tile-icon' }, '+'), h('span', { class: 'tile-title' }, 'Add')));
 }
 
 function tile(d) {
@@ -98,35 +100,72 @@ function tile(d) {
       dragged = d.id;
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/uri-list', d.url);
+      e.currentTarget.classList.add('dragging');
     },
     ondragend: () => {
       dragged = null;
       render();
     },
-    ondragover: (e) => {
-      if (dragged && dragged !== d.id) e.preventDefault();
-    },
-    ondrop: (e) => {
-      e.preventDefault();
-      drop(d.id, e.clientX > e.currentTarget.getBoundingClientRect().left + e.currentTarget.offsetWidth / 2);
-    },
+    // the left half: before this tile, the right half: before the next one
+    ...dropTarget((e) => (after(e) ? nextTile(d.id) : d.id), (e) => (after(e) ? 'drop-after' : 'drop-before'), d.id),
   },
   h('a', { href: d.url, title: d.url, draggable: false },
     h('span', { class: 'tile-icon' }, icon([d.icon, ...(pageIcons[d.url]?.urls || []), chromeFavicon(d.url, 64)], 48)),
     h('span', { class: 'tile-title' }, name)),
-  h('button', { class: 'tile-edit', title: 'Edit', 'aria-label': `Edit ${name}`, onclick: () => openDialog(d) }, '✎'));
+  h('button', { class: 'tile-edit', title: 'Edit or move', 'aria-label': `Edit ${name}`, onclick: () => openDialog(d) }, '✎'));
 }
 
-// Moves the dragged tile before the tile target (after it when after is set).
-async function drop(target, after) {
-  const id = dragged;
-  dragged = null;
-  const others = data.dials.map((d) => d.id).filter((x) => x !== id);
-  const at = others.indexOf(target) + (after ? 1 : 0);
-  if (!id || at === data.dials.findIndex((d) => d.id === id)) return; // the same place
+const after = (e) => e.clientX > e.currentTarget.getBoundingClientRect().left + e.currentTarget.offsetWidth / 2;
+const nextTile = (id) => data.dials[data.dials.findIndex((d) => d.id === id) + 1]?.id ?? null;
+const clearMarks = () => document.querySelectorAll('.drop-before, .drop-after').forEach((el) => el.classList.remove('drop-before', 'drop-after'));
+
+// Drag and drop handlers of an element a tile can be dropped on: beforeOf(event) is the tile it goes before
+// (null: last), markOf(event) the class marking where it lands; not on the dragged tile itself (self).
+function dropTarget(beforeOf, markOf, self = null) {
+  const mark = (e) => {
+    clearMarks();
+    const cls = markOf(e);
+    if (cls) e.currentTarget.classList.add(cls);
+  };
+  return {
+    ondragover: (e) => {
+      if (!dragged || dragged === self) return;
+      e.preventDefault();
+      mark(e);
+    },
+    ondragleave: (e) => e.currentTarget.classList.remove('drop-before', 'drop-after'),
+    ondrop: (e) => {
+      e.preventDefault();
+      clearMarks();
+      const id = dragged;
+      dragged = null;
+      moveTile(id, beforeOf(e));
+    },
+  };
+}
+
+// Moves a tile before the tile beforeId (null: last).
+async function moveTile(id, beforeId) {
+  if (!id || beforeId === id || beforeId === nextTile(id)) return; // the same place
   const state = { dials: Object.fromEntries(data.dials.map((d) => [d.id, d])) };
-  await send({ type: 'dialPut', dial: { id, pos: dialPos(state, id, others[at] ?? null) } });
-  render();
+  await send({ type: 'dialPut', dial: { id, pos: dialPos(state, id, beforeId) } });
+  await render();
+}
+
+// Move left / Move right in the edit dialog (it stays open).
+async function moveBy(step) {
+  const i = data.dials.findIndex((d) => d.id === editing?.id);
+  if (i < 0) return;
+  if (step < 0 && i > 0) await moveTile(editing.id, data.dials[i - 1].id);
+  if (step > 0 && i < data.dials.length - 1) await moveTile(editing.id, data.dials[i + 2]?.id ?? null);
+  updateMoveButtons();
+}
+
+function updateMoveButtons() {
+  const i = data.dials.findIndex((d) => d.id === editing?.id);
+  $('dial-move').hidden = i < 0;
+  $('dial-left').disabled = i <= 0;
+  $('dial-right').disabled = i < 0 || i === data.dials.length - 1;
 }
 
 function openDialog(d) {
@@ -138,6 +177,7 @@ function openDialog(d) {
   form.icon.value = d?.icon || '';
   $('dial-delete').hidden = !d;
   $('dial-error').textContent = '';
+  updateMoveButtons();
   $('dial-dialog').showModal();
 }
 
@@ -173,6 +213,8 @@ $('dial-delete').addEventListener('click', async () => {
   render();
 });
 $('dial-cancel').addEventListener('click', () => $('dial-dialog').close());
+$('dial-left').addEventListener('click', () => moveBy(-1));
+$('dial-right').addEventListener('click', () => moveBy(1));
 
 // ---- other tabs and groups
 
