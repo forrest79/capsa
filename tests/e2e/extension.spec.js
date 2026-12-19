@@ -471,8 +471,9 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   expect(await missing(sw)).toEqual([`https://${lt}.example/`]);
   expect((await desk.state()).tabs.filter((t) => t.url === `https://${p}.example/` && !t.closed)).toHaveLength(1);
 
-  // adding a tile (the address without https://); an address that is not a web page is refused
+  // adding a tile (+ at the top; the address without https://); an address that is not a web page is refused
   await page.goto(`chrome-extension://${ext}/newtab.html`);
+  await expect(page.locator('#dials .tile')).toHaveCount(1);
   await page.getByTitle('Add a page to the speed dial').click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('URL', { exact: true }).fill('ftp://files.example/');
@@ -492,9 +493,9 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   const tile = (name) => page.locator('#dials .tile', { hasText: name });
   await tile(`New ${n}`).dragTo(tile(`Dial ${d}`), { targetPosition: { x: 5, y: 50 } });
   await expect.poll(async () => (await live()).map((x) => x.id)).toEqual([added.id, d]);
-  await expect(page.locator('#dials .tile-title')).toHaveText([`New ${n}`, `Dial ${d}`, 'Add']);
-  // dropped on Add: last
-  await tile(`New ${n}`).dragTo(page.getByTitle('Add a page to the speed dial'));
+  await expect(page.locator('#dials .tile-title')).toHaveText([`New ${n}`, `Dial ${d}`]);
+  // dropped on the right half of the last tile: last
+  await tile(`New ${n}`).dragTo(tile(`Dial ${d}`), { targetPosition: { x: 100, y: 50 } });
   await expect.poll(async () => (await live()).map((x) => x.id)).toEqual([d, added.id]);
   await expect(page.locator('.drop-before, .drop-after, .dragging')).toHaveCount(0);
   // Move left / Move right in the edit dialog, which stays open
@@ -504,7 +505,7 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   await expect.poll(async () => (await live()).map((x) => x.id)).toEqual([added.id, d]);
   await expect(dialog.getByRole('button', { name: 'Move left' })).toBeDisabled();
   await expect(dialog.getByRole('button', { name: 'Move right' })).toBeEnabled();
-  await expect(page.locator('#dials .tile-title')).toHaveText([`New ${n}`, `Dial ${d}`, 'Add']);
+  await expect(page.locator('#dials .tile-title')).toHaveText([`New ${n}`, `Dial ${d}`]);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 
   // an icon URL; one that fails to load falls back to the page's icon from the browser
@@ -569,6 +570,11 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   await expect(options.getByLabel('Speed dial tiles per row')).toHaveValue('3');
   await options.getByLabel('Speed dial tiles per row').selectOption('0');
   await expect.poll(columns).toBe(automatic);
+
+  // an empty speed dial says how to add pages
+  await desk.ops(...(await live()).map((x) => ({ op: 'dial.delete', id: x.id })));
+  await expect(page.locator('#dials .tile')).toHaveCount(0);
+  await expect(page.locator('#dials')).toContainText('Add pages to the speed dial with + at the top');
 });
 
 test('browser restart: the session survives quitting, Open all brings the tabs back without duplicates', async ({ dir }) => {

@@ -60,6 +60,7 @@ async function render() {
   $('setup').hidden = data.configured;
   $('content').hidden = !data.configured;
   $('app').hidden = !data.server;
+  $('add-dial').hidden = !data.configured;
   if (data.server) $('app').href = data.server + '/';
 
   const st = $('status');
@@ -87,11 +88,8 @@ async function render() {
 function renderDials() {
   // tiles per row (Options), else as many as fit
   $('dials').style.gridTemplateColumns = data.dialColumns > 0 ? `repeat(${data.dialColumns}, minmax(0, 1fr))` : '';
-  $('dials').replaceChildren(...data.dials.map(tile),
-    h('button', {
-      class: 'tile add', title: 'Add a page to the speed dial', onclick: () => openDialog(null),
-      ...dropTarget(() => null, () => 'drop-before'), // a tile dropped here goes last
-    }, h('span', { class: 'tile-icon' }, '+'), h('span', { class: 'tile-title' }, 'Add')));
+  $('dials').replaceChildren(...(data.dials.length ? data.dials.map(tile)
+    : [h('p', { class: 'muted empty' }, 'Add pages to the speed dial with + at the top, or with “Add to speed dial” in the menu of a page or a link.')]));
 }
 
 function tile(d) {
@@ -121,9 +119,9 @@ const after = (e) => e.clientX > e.currentTarget.getBoundingClientRect().left + 
 const nextTile = (id) => data.dials[data.dials.findIndex((d) => d.id === id) + 1]?.id ?? null;
 const clearMarks = () => document.querySelectorAll('.drop-before, .drop-after').forEach((el) => el.classList.remove('drop-before', 'drop-after'));
 
-// Drag and drop handlers of an element a tile can be dropped on: beforeOf(event) is the tile it goes before
+// Drag and drop handlers of a tile another one can be dropped on: beforeOf(event) is the tile it goes before
 // (null: last), markOf(event) the class marking where it lands; not on the dragged tile itself (self).
-function dropTarget(beforeOf, markOf, self = null) {
+function dropTarget(beforeOf, markOf, self) {
   const mark = (e) => {
     clearMarks();
     const cls = markOf(e);
@@ -262,6 +260,7 @@ function renderGroups() {
   }) : [h('p', { class: 'muted' }, 'No groups yet.')]));
 }
 
+$('add-dial').addEventListener('click', () => openDialog(null));
 $('options').addEventListener('click', () => chrome.runtime.openOptionsPage());
 $('open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
 

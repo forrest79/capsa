@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Capsa",
   "description": "Keeps your tabs synchronized with your phone, saves tabs into groups, captures pages for offline reading and shows a speed dial on new tabs.",
-  "version": "1.3.5",
+  "version": "1.3.6",
   "minimum_chrome_version": "127",
   "permissions": ["tabs", "storage", "alarms", "contextMenus", "pageCapture", "favicon"],
   "host_permissions": ["<all_urls>"],
