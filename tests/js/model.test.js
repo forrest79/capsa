@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyChanges, applyOps, doneEntries, domain, emptyState, feedName, feeds, hostOf, ignoredSites, isIgnored, newEntries, groupItems, groups, isSyncableUrl, keptOffline, needsCapture, needsSnapshot, openTabs, pages, rssGroup, savedOffline, recentlyClosed, sharedUrl, tabSections,
+  applyChanges, applyOps, dialPos, dials, doneEntries, domain, emptyState, feedName, feeds, hostOf, ignoredSites, isIgnored, newEntries, groupItems, groups, isSyncableUrl, keptOffline, needsCapture, needsSnapshot, openTabs, pages, rssGroup, savedOffline, recentlyClosed, sharedUrl, tabSections,
 } from '../../web/static/js/shared/model.js';
 
 const tab = (id, extra = {}) => ({ id, url: `https://${id}.cz/`, title: id, favicon: '', win: '', pos: 0, pinned: false, closed: 0, created: 1, rev: 1, ...extra });
@@ -363,4 +363,43 @@ test('applyOps trims, limits and validates like ops.go', () => {
   assert.equal(r.tabs.a.updated, 20, 'restoring an open tab changes nothing');
   assert.equal(r.tabs.b.updated, 30);
   assert.equal(r.items.i.updated, 30);
+});
+
+test('speed dials: the same rules as dials.go', () => {
+  let s = applyOps(emptyState(), [
+    { op: 'dial.put', id: 'a', url: 'https://a.cz/', title: ' A ', icon: 'https://a.cz/i.png' },
+    { op: 'dial.put', id: 'b', url: 'https://b.cz/' },
+    { op: 'dial.put', id: 'c' }, // no URL
+    { op: 'dial.put', id: 'd', url: 'file:///etc/passwd' },
+  ], 10);
+  assert.deepEqual(s.dials.a, { id: 'a', url: 'https://a.cz/', title: 'A', icon: 'https://a.cz/i.png', deleted: 0, created: 10, updated: 10, pos: 0 });
+  assert.equal(s.dials.b.pos, 1);
+  assert.equal(s.dials.c, undefined);
+  assert.equal(s.dials.d, undefined);
+
+  s = applyOps(s, [
+    { op: 'dial.put', id: 'a', pos: 1.5, icon: 'javascript:alert(1)' },
+    { op: 'dial.put', id: 'b', url: 'ftp://b.cz/' },
+    { op: 'dial.delete', id: 'b' },
+    { op: 'dial.put', id: 'b', title: 'Back' },
+  ], 20);
+  assert.equal(s.dials.a.url, 'https://a.cz/');
+  assert.equal(s.dials.a.icon, '', 'an icon that is not an image URL is cleared');
+  assert.equal(s.dials.b.url, 'https://b.cz/');
+  assert.equal(s.dials.b.deleted, 20);
+  assert.equal(s.dials.b.title, '', 'a deleted tile does not change');
+  s = applyOps(s, [{ op: 'dial.put', id: 'c', url: 'https://c.cz/' }], 30);
+  assert.equal(s.dials.c.pos, 2.5, 'after the live tiles');
+  assert.deepEqual(dials(s).map((d) => d.id), ['a', 'c']);
+  assert.deepEqual(dials({}), [], 'a state stored before speed dials');
+  assert.deepEqual(applyChanges(emptyState(), { rev: 2, dials: [{ id: 'x', pos: 0 }] }).dials, { x: { id: 'x', pos: 0 } });
+});
+
+test('dialPos puts a tile before another one, or at the end', () => {
+  const s = applyOps(emptyState(), ['a', 'b', 'c'].map((id) => ({ op: 'dial.put', id, url: `https://${id}.cz/` })), 1);
+  assert.equal(dialPos(s, 'c', 'a'), -1, 'first');
+  assert.equal(dialPos(s, 'c', 'b'), 0.5, 'between');
+  assert.equal(dialPos(s, 'a', null), 3, 'at the end');
+  assert.equal(dialPos(s, 'a', 'b'), 0, 'before the next one: in its place');
+  assert.equal(dialPos(emptyState(), 'x', null), 0);
 });

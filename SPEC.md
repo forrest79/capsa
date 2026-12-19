@@ -27,6 +27,7 @@ Deployment exactly like GoNotes: systemd service, nginx with HTTPS in front (req
 - **Recently removed**: deleted tabs (`closed` set) are kept 30 days and can be restored from any device.
 - **Groups**: named, ordered, saved lists of pages (**items**), independent of the open tabs. Saving tabs to a group can optionally close them. One group can be the **RSS group** (`rss` flag, chosen in Settings or at the first save of an entry): it receives the pages saved from feed entries; otherwise it is an ordinary group.
 - **Snapshots** (offline copies): every page in a group gets a **snapshot**, a self-contained HTML copy of the page; there is nothing to switch on, unless the group is set to **online only** (the group setting *Keep pages offline*, on by default): then only its pages saved offline on request (*Save offline*) get one. A tab gets one only when asked for (*Save offline*), because tabs include whatever you browse (mail, banking); the request belongs to that page, so a tab navigating elsewhere stops being saved. The server fetches a first copy itself right away; the desktop extension captures the rendered page (logged-in content too) and that copy replaces the server's. The PWA downloads all snapshots of the pages and open tabs kept offline to the phone.
+- **Speed dial**: tiles of chosen pages (with an optional icon URL) on the desktop extension's new tab page, the same in every connected browser; not shown in the web app.
 - **Feeds** (RSS/Atom): sources added in the PWA. *Refresh* fetches them on the server; new links become **entries**, which you save to the RSS group one by one, or dismiss.
 - **History** (optional, PostgreSQL): every version of every tab, group, item, feed and entry is archived forever, also after the tombstones are purged from the live state. The PWA can search it.
 - **Device**: each login (extension or PWA) is a device with its own token; devices can be listed and revoked.
@@ -44,11 +45,13 @@ Item    { id, group, url, title, favicon, pos, snapshot: null|{size, captured, s
 Feed    { id, url, name, title, site, pos, fetched: timestamp, error, deleted: null|timestamp, created, updated, rev, by }
 Entry   { id, feed, guid, url, title, summary, image, published, state: "new"|"added"|"dismissed", created, updated, rev, by }
 Ignored { id, host, deleted: null|timestamp, created, updated, rev, by }
+Dial    { id, url, title, icon, pos, deleted: null|timestamp, created, updated, rev, by }
 Device  { id, name, kind: "extension"|"pwa", tokenHash, created, lastSeen }
 ```
 
 - `pos` is a float; lists are sorted by `pos`, then `created`.
 - `snapshot` and `wantSnapshot` are the same on tabs and items. A snapshot is dropped when the URL changes; a tab's `wantSnapshot` too (a tab navigated). A page is **kept offline** when it is an item of a group that is not `onlineOnly`, or an item or an open tab with `wantSnapshot` set (saved offline on request; an item keeps it when moved to another group). A live page kept offline **needs a snapshot** when it has none; both when `wantSnapshot` is newer than the snapshot. A closed tab keeps its snapshot until it is purged.
+- `Dial.icon` is an http(s) or a small `data:image` URL (empty = the page's favicon); `title` empty = the domain.
 - `Feed.name` is set by the user (empty = use `title` from the feed document); `site` is the feed's web page. Entries are created by the server only; `summary` is plain text, at most 500 characters; `image` is a preview image URL (empty = none).
 - Tombstones (`closed`, `deleted`) are purged after 30 days, and so are the entries of purged feeds and non-new entries older than that which are no longer in their feed's last fetched document (so they never come back as new). The server remembers `purgedRev`; a client asking for changes older than that gets a full reset.
 - Storage: `state.json` (atomic write: temp file + fsync + rename, after every accepted batch) and `snapshots/<id>.html` (tab or item id).
@@ -61,16 +64,16 @@ Authentication: `Authorization: Bearer <token>`, or the `capsa_session` HttpOnly
 |---|---|
 | `POST /api/login` `{username, password, device:{name, kind}}` | → `{token, device}`; for `kind: "pwa"` also sets the cookie. Login attempts are rate limited. |
 | `POST /api/logout` | revokes the current device |
-| `GET /api/state` | → `{rev, tabs, windows, groups, items, feeds, entries, ignored}` (including tombstones) |
+| `GET /api/state` | → `{rev, tabs, windows, groups, items, feeds, entries, ignored, dials}` (including tombstones) |
 | `GET /api/changes?since=<rev>` | → records with `rev > since`, plus `rev`; `{reset: true, …full state}` if `since < purgedRev` |
 | `POST /api/ops` `{ops:[…]}` | applies operations in order, → `{rev, skipped}`; invalid operations are skipped (a client never gets stuck retrying them) |
 | `GET /api/ws` | WebSocket; the server sends `{"rev": N}` on connect and after every change; the client pulls `/api/changes`. The client may authenticate with a first message `{"token": "…"}`; it pings every 20 s (keeps the MV3 service worker alive) |
 | `PUT /api/snapshots/{id}` | id of an open tab or a live item; body: MHTML from `chrome.pageCapture`; converted to one HTML file, stored, `snapshot` set |
 | `GET /api/snapshots/{id}` | the snapshot, served with `Content-Security-Policy: sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:; frame-src data:; frame-ancestors 'self'` (no scripts, opaque origin, no network) |
 | `POST /api/feeds/refresh` `{ids?:[…]}` | fetches the given feeds (default: all), adds new entries, → `{rev, added, errors}`; a failed feed keeps its error in `feed.error` |
-| `GET /api/history?q=&kind=&cursor=` | (PostgreSQL only) → `{versions: [{kind, id, rev, at, record}], next}`: the latest archived version of matching records, newest change first, 100 per page; `kind` = `tab` / `window` / `item` / `group` / `feed` / `entry` / `ignored` (default all but windows and ignored sites), `q` searches title, name and URL, `cursor` = `next` of the previous page. 404 when no archive is configured |
-| `GET /api/export` | → all live data as a download (`capsa-<date>.json`): `{format: "capsa", version: 1, exported, windows, tabs, groups, items, feeds, entries, ignored}`: open tabs and their windows, groups, items, feeds and ignored sites not deleted, the entries of those feeds; no snapshots and no tombstones |
-| `POST /api/import[?replace=1]` | body: an export file; adds its records in one revision, → `{rev, imported: {tabs, groups, items, feeds, entries, ignored, skipped}}`. With `replace=1`, all live data is deleted first (tabs closed, groups, items, feeds and ignored sites deleted, so every device follows: desktops close the tabs that are not in the file). A record whose id is live stays as it is (a feed also when its URL is already there, with the entries of the file), a deleted one comes back with the imported values (keeping its snapshot when the URL is the same); invalid records (bad id or URL, missing group or feed, a tab of an ignored site) are skipped. Without `replace`, imported positions follow the existing records. Snapshots are fetched again (7a) |
+| `GET /api/history?q=&kind=&cursor=` | (PostgreSQL only) → `{versions: [{kind, id, rev, at, record}], next}`: the latest archived version of matching records, newest change first, 100 per page; `kind` = `tab` / `window` / `item` / `group` / `feed` / `entry` / `ignored` / `dial` (default all but windows, ignored sites and speed dials), `q` searches title, name and URL, `cursor` = `next` of the previous page. 404 when no archive is configured |
+| `GET /api/export` | → all live data as a download (`capsa-<date>.json`): `{format: "capsa", version: 1, exported, windows, tabs, groups, items, feeds, entries, ignored, dials}`: open tabs and their windows, groups, items, feeds, ignored sites and speed dials not deleted, the entries of those feeds; no snapshots and no tombstones |
+| `POST /api/import[?replace=1]` | body: an export file; adds its records in one revision, → `{rev, imported: {tabs, groups, items, feeds, entries, ignored, dials, skipped}}`. With `replace=1`, all live data is deleted first (tabs closed, groups, items, feeds, ignored sites and speed dials deleted, so every device follows: desktops close the tabs that are not in the file). A record whose id is live stays as it is (a feed also when its URL is already there, with the entries of the file), a deleted one comes back with the imported values (keeping its snapshot when the URL is the same); invalid records (bad id or URL, missing group or feed, a tab of an ignored site) are skipped. Without `replace`, imported positions follow the existing records. Snapshots are fetched again (7a) |
 | `GET /api/status` | app version, revision, current device, `history: bool` (renews the cookie) |
 | `GET /api/devices`, `DELETE /api/devices/{id}` | device management |
 
@@ -94,6 +97,8 @@ Authentication: `Authorization: Bearer <token>`, or the `capsa_session` HttpOnly
 | `entry.state {id, state}` | `new` / `added` / `dismissed` |
 | `site.ignore {id, url}` | ignores the URL's host (nothing new when it is already ignored) and closes the open tabs of ignored sites |
 | `site.unignore {id}` | `deleted = now`: the site's tabs are synchronized again |
+| `dial.put {id, url, title, icon, pos}` | create or update a speed dial tile (a new one goes last); not for a deleted one |
+| `dial.delete {id}` | |
 
 Fields that are not present in a `put` stay unchanged. Within a batch, operations are applied in order and the batch is saved as one revision step per record.
 

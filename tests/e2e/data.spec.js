@@ -18,7 +18,7 @@ test('import data into the current data, after confirming', async ({ page }) => 
 
   await page.getByLabel('Export file').setInputFiles(file);
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Import 1 tab, 1 group with 1 page, 0 feeds with 0 entries, 0 ignored sites?');
+  await expect(dialog).toContainText('Import 1 tab, 1 group with 1 page, 0 feeds with 0 entries, 0 ignored sites, 0 speed dials?');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect((await desk.state()).groups.some((x) => x.id === g)).toBe(false);
 
@@ -55,7 +55,7 @@ test('export all data and import it back, deleting what was added since', async 
   await page.getByLabel('Delete all current data before importing').check();
   await page.getByLabel('Export file').setInputFiles(await file.path());
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Delete all current tabs, groups, feeds and ignored sites, then import');
+  await expect(dialog).toContainText('Delete all current tabs, groups, feeds, ignored sites and speed dials, then import');
   await dialog.getByRole('button', { name: 'Delete and import' }).click();
   await expect(page.locator('.toast', { hasText: /^Imported / })).toBeVisible();
   const st = await desk.state();

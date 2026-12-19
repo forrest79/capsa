@@ -12,8 +12,8 @@ const (
 	ExportVersion = 1
 )
 
-// Export is the content of an export file: the live records (tabs open, groups, items, feeds and ignored sites not
-// deleted, the entries of those feeds and the windows of the tabs), without snapshots (they are fetched again).
+// Export is the content of an export file: the live records (tabs open, groups, items, feeds, ignored sites and
+// speed dials not deleted, the entries of those feeds and the windows of the tabs), without snapshots (they are fetched again).
 type Export struct {
 	Format   string    `json:"format"`
 	Version  int       `json:"version"`
@@ -25,6 +25,7 @@ type Export struct {
 	Feeds    []Feed    `json:"feeds"`
 	Entries  []Entry   `json:"entries"`
 	Ignored  []Ignored `json:"ignored"`
+	Dials    []Dial    `json:"dials"`
 }
 
 // Imported counts the records added by Import; Skipped those that were invalid or already present.
@@ -35,6 +36,7 @@ type Imported struct {
 	Feeds   int `json:"feeds"`
 	Entries int `json:"entries"`
 	Ignored int `json:"ignored"`
+	Dials   int `json:"dials"`
 	Skipped int `json:"skipped"`
 }
 
@@ -43,7 +45,7 @@ func (s *Store) Export() Export {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := Export{Format: ExportFormat, Version: ExportVersion, Exported: s.nowMs(),
-		Windows: []Window{}, Tabs: []Tab{}, Groups: []Group{}, Items: []Item{}, Feeds: []Feed{}, Entries: []Entry{}, Ignored: []Ignored{}}
+		Windows: []Window{}, Tabs: []Tab{}, Groups: []Group{}, Items: []Item{}, Feeds: []Feed{}, Entries: []Entry{}, Ignored: []Ignored{}, Dials: []Dial{}}
 	wins := map[string]bool{}
 	for _, t := range sorted(s.tabs, func(t *Tab) string { return t.ID }) {
 		if t.Closed == 0 {
@@ -88,11 +90,17 @@ func (s *Store) Export() Export {
 			e.Ignored = append(e.Ignored, ig)
 		}
 	}
+	for _, d := range sorted(s.dials, func(d *Dial) string { return d.ID }) {
+		if d.Deleted == 0 {
+			d.Rev, d.By = 0, ""
+			e.Dials = append(e.Dials, d)
+		}
+	}
 	return e
 }
 
 // Import adds the records of an export in one revision. With replace, all live data is deleted first (tabs closed,
-// groups, items, feeds and ignored sites deleted: like the operations, so every device follows).
+// groups, items, feeds, ignored sites and speed dials deleted: like the operations, so every device follows).
 // A record whose id is live is kept as it is (and so is a feed with the same URL, with its entries); a deleted one
 // comes back with the imported values. Invalid records (bad id or URL, missing group or feed, a tab of an ignored
 // site) are skipped. Without replace, imported positions follow the existing records.
@@ -158,6 +166,12 @@ func (a *applier) clear() {
 			a.changed = true
 		}
 	}
+	for _, d := range a.s.dials {
+		if d.Deleted == 0 {
+			d.Deleted, d.Updated, d.Rev, d.By = a.now, a.now, a.rev, a.by
+			a.changed = true
+		}
+	}
 }
 
 func (a *applier) importAll(data Export) Imported {
@@ -211,6 +225,10 @@ func (a *applier) importAll(data Export) Imported {
 	for _, e := range data.Entries {
 		ok := imported[e.Feed] && a.importEntry(e, known)
 		skip(ok, &n.Entries)
+	}
+	dialPos := nextPos(a.s.dials, func(d *Dial) (float64, bool) { return d.Pos, d.Deleted == 0 })
+	for _, d := range data.Dials {
+		skip(a.importDial(d, dialPos), &n.Dials)
 	}
 	return n
 }

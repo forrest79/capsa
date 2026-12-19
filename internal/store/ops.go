@@ -26,6 +26,8 @@ type Op struct {
 	OnlineOnly *bool `json:"onlineOnly"`
 	// RSS (group.put): the group RSS entries are saved to; true clears it on every other group.
 	RSS *bool `json:"rss"`
+	// Icon (dial.put): the tile's icon URL; empty = the page's favicon.
+	Icon *string `json:"icon"`
 }
 
 const (
@@ -187,6 +189,10 @@ func (a *applier) apply(op Op) bool {
 		return a.ignoreSite(op)
 	case "site.unignore":
 		return a.unignoreSite(op)
+	case "dial.put":
+		return a.putDial(op)
+	case "dial.delete":
+		return a.deleteDial(op)
 	case "item.recapture":
 		it := a.s.items[op.ID]
 		if it == nil || it.Deleted != 0 {

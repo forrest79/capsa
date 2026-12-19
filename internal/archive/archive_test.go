@@ -77,6 +77,7 @@ func TestShipAndHistory(t *testing.T) {
 		{Op: "tab.put", ID: "t1", Title: ptr("First page renamed")},
 		{Op: "group.put", ID: "g", Name: ptr("Reading 100%")},
 		{Op: "item.put", ID: "i", Group: ptr("g"), URL: ptr("https://item.cz/"), Title: ptr("An item")},
+		{Op: "dial.put", ID: "d", URL: ptr("https://dial.cz/"), Title: ptr("A dial")},
 	})
 	st.Apply("d", []store.Op{{Op: "tab.close", ID: "t1"}, {Op: "group.delete", ID: "g"}})
 	if err := a.Ship(ctx, st); err != nil {
@@ -92,6 +93,10 @@ func TestShipAndHistory(t *testing.T) {
 	a.db.QueryRow("SELECT count(*) FROM versions WHERE kind = 'tab' AND id = 't1'").Scan(&count)
 	if count != 3 {
 		t.Errorf("tab versions = %d", count)
+	}
+	a.db.QueryRow("SELECT count(*) FROM versions WHERE kind = 'dial' AND id = 'd'").Scan(&count)
+	if count != 1 {
+		t.Errorf("dial versions = %d", count)
 	}
 	// shipping the same versions again (a crash before the trim) adds nothing
 	all := st.State()

@@ -2,18 +2,18 @@
 // (the extension has a copy in extension/shared, kept identical by a test).
 //
 // state = {rev, tabs: {id: tab}, windows: {id: window}, groups: {id: group}, items: {id: item}, feeds: {id: feed}, entries: {id: entry},
-//          ignored: {id: ignored site}}
+//          ignored: {id: ignored site}, dials: {id: speed dial}}
 // The server is authoritative; pending operations (the outbox) are applied on top of its state
 // with the same rules as the server (internal/store/ops.go), so the UI is updated immediately.
 
-export const emptyState = () => ({ rev: 0, tabs: {}, windows: {}, groups: {}, items: {}, feeds: {}, entries: {}, ignored: {} });
+export const emptyState = () => ({ rev: 0, tabs: {}, windows: {}, groups: {}, items: {}, feeds: {}, entries: {}, ignored: {}, dials: {} });
 
-const KINDS = ['tabs', 'windows', 'groups', 'items', 'feeds', 'entries', 'ignored'];
+const KINDS = ['tabs', 'windows', 'groups', 'items', 'feeds', 'entries', 'ignored', 'dials'];
 
 // A copy of the state whose record maps can be changed.
 const copy = (state) => {
   const next = { rev: state.rev };
-  for (const kind of KINDS) next[kind] = { ...state[kind] };
+  for (const kind of KINDS) next[kind] = { ...state[kind] }; // a state stored before a kind existed lacks it
   return next;
 };
 
@@ -186,6 +186,18 @@ export function applyOps(state, ops, now = Date.now()) {
         }
         break;
       }
+      case 'dial.put': {
+        let d = s.dials[op.id];
+        if (d?.deleted || (!d && op.url == null) || (op.url != null && !isSyncableUrl(op.url))) break;
+        if (!d) d = { id: op.id, url: '', title: '', icon: '', deleted: 0, created: now, pos: maxPos(dials(s)) + 1 };
+        d = s.dials[op.id] = { ...d };
+        set(d, op, ['url', 'pos']);
+        if (op.title != null) d.title = text(op.title, MAX_TITLE);
+        if (op.icon != null) d.icon = favicon(op.icon);
+        d.updated = now;
+        break;
+      }
+      case 'dial.delete': { const d = s.dials[op.id]; if (d && !d.deleted) s.dials[op.id] = { ...d, deleted: now, updated: now }; break; }
       case 'site.unignore': { const ig = s.ignored[op.id]; if (ig && !ig.deleted) s.ignored[op.id] = { ...ig, deleted: now, updated: now }; break; }
       case 'entry.state': {
         const e = s.entries[op.id];
@@ -269,6 +281,19 @@ export function needsCapture(state, page) {
 // Everything kept offline: the open tabs saved offline and the live items kept offline.
 export function pages(state) {
   return [...openTabs(state).filter(savedOffline), ...Object.values(state.items).filter((it) => !it.deleted && keptOffline(state, it))];
+}
+
+// The speed dial tiles of the desktop new tab page, in order.
+export function dials(state) {
+  return Object.values(state.dials || {}).filter((d) => !d.deleted).sort(byPos);
+}
+
+// The position that puts a tile before the tile beforeId (null: at the end) among the other tiles (dial.put pos).
+export function dialPos(state, id, beforeId) {
+  const list = dials(state).filter((d) => d.id !== id);
+  const i = beforeId ? list.findIndex((d) => d.id === beforeId) : -1;
+  if (i < 0) return list.length ? list[list.length - 1].pos + 1 : 0;
+  return i === 0 ? list[0].pos - 1 : (list[i - 1].pos + list[i].pos) / 2;
 }
 
 export const ENTRY_STATES = ['new', 'added', 'dismissed'];

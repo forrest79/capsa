@@ -23,7 +23,7 @@ export const settingsView = {
       h('section', { class: 'card' }, h('h3', {}, 'RSS'),
         h('label', { class: 'field' }, 'Save entries to group', this.rssGroup), opmlButton(ctx)),
       h('section', { class: 'card' }, h('h3', {}, 'Data'),
-        h('p', { class: 'muted' }, 'All tabs, groups with their pages, feeds with their entries and ignored sites as one JSON file. Offline copies are not included: they are made again after an import.'),
+        h('p', { class: 'muted' }, 'All tabs, groups with their pages, feeds with their entries, ignored sites and the speed dial as one JSON file. Offline copies are not included: they are made again after an import.'),
         dataButtons(ctx)),
       h('section', { class: 'card' }, h('h3', {}, 'This device'), this.offline, this.storage,
         h('button', { onclick: async () => { if (await confirm('Log out', 'Log out and remove the data stored on this device?', 'Log out')) ctx.logout(); } }, 'Log out')),
@@ -138,7 +138,7 @@ async function importData(ctx, file, replace) {
   }
   const summary = countsText(exportCounts(data));
   const ok = replace
-    ? await confirm('Replace all data', `Delete all current tabs, groups, feeds and ignored sites, then import ${summary}? Desktop browsers close their tabs that are not in the file.`, 'Delete and import')
+    ? await confirm('Replace all data', `Delete all current tabs, groups, feeds, ignored sites and speed dials, then import ${summary}? Desktop browsers close their tabs that are not in the file.`, 'Delete and import')
     : await confirm('Import data', `Import ${summary}? What is already here stays.`, 'Import');
   if (!ok) return;
   await ctx.sync.flush(); // pending changes go first, so they do not come after the import

@@ -27,7 +27,7 @@ const RetryInterval = time.Minute
 const PageSize = 100
 
 // Kinds of archived records (the singular of the state's lists).
-var Kinds = []string{"tab", "window", "group", "item", "feed", "entry", "ignored"}
+var Kinds = []string{"tab", "window", "group", "item", "feed", "entry", "ignored", "dial"}
 
 const schema = `
 CREATE TABLE IF NOT EXISTS versions (
@@ -199,6 +199,9 @@ func records(c store.Changes) []record {
 	}
 	for _, v := range c.Ignored {
 		out = append(out, record{"ignored", v.ID, v.By, v.Rev, v})
+	}
+	for _, v := range c.Dials {
+		out = append(out, record{"dial", v.ID, v.By, v.Rev, v})
 	}
 	return out
 }

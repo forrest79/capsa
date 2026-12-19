@@ -6,7 +6,7 @@ import (
 )
 
 // filled is a store with a tab (saved offline, with a snapshot), a closed tab, a group with an item, a deleted group,
-// a feed with two entries, a deleted feed and an ignored site.
+// a feed with two entries, a deleted feed, an ignored site, a speed dial and a deleted one.
 func filled(t *testing.T) *Store {
 	t.Helper()
 	s, _ := open(t, t.TempDir())
@@ -25,6 +25,9 @@ func filled(t *testing.T) *Store {
 		Op{Op: "feed.put", ID: "f-deleted", URL: ptr("https://gone.cz/rss")},
 		Op{Op: "feed.delete", ID: "f-deleted"},
 		Op{Op: "site.ignore", ID: "ig", URL: ptr("https://mail.cz/inbox")},
+		Op{Op: "dial.put", ID: "d", URL: ptr("https://dial.cz/"), Title: ptr("Dial"), Icon: ptr("https://dial.cz/i.png")},
+		Op{Op: "dial.put", ID: "d-deleted", URL: ptr("https://gone.cz/")},
+		Op{Op: "dial.delete", ID: "d-deleted"},
 	)
 	if _, _, err := s.FeedsFetched([]FetchResult{{Feed: "f", URL: "https://blog.cz/rss", Title: "Blog title",
 		Entries: []FetchedEntry{{Key: "1", URL: "https://blog.cz/1", Title: "One"}, {Key: "2", URL: "https://blog.cz/2"}}}}); err != nil {
@@ -42,14 +45,14 @@ func TestExport(t *testing.T) {
 	if e.Format != ExportFormat || e.Version != ExportVersion || e.Exported == 0 {
 		t.Errorf("header = %+v", e)
 	}
-	if len(e.Tabs) != 1 || len(e.Windows) != 1 || len(e.Groups) != 1 || len(e.Items) != 1 || len(e.Feeds) != 1 || len(e.Entries) != 2 || len(e.Ignored) != 1 {
+	if len(e.Tabs) != 1 || len(e.Windows) != 1 || len(e.Groups) != 1 || len(e.Items) != 1 || len(e.Feeds) != 1 || len(e.Entries) != 2 || len(e.Ignored) != 1 || len(e.Dials) != 1 {
 		t.Fatalf("export = %+v", e)
 	}
 	tab := e.Tabs[0]
 	if tab.ID != "t" || tab.Snapshot != nil || tab.WantSnapshot == 0 || !tab.Pinned || tab.Rev != 0 || tab.By != "" || e.Windows[0].Name != "Work" {
 		t.Errorf("tab = %+v, windows = %+v", tab, e.Windows)
 	}
-	if g := e.Groups[0]; !g.OnlineOnly || !g.RSS || e.Items[0].Group != "g" || e.Feeds[0].Title != "Blog title" || e.Ignored[0].Host != "mail.cz" {
+	if g := e.Groups[0]; !g.OnlineOnly || !g.RSS || e.Items[0].Group != "g" || e.Feeds[0].Title != "Blog title" || e.Ignored[0].Host != "mail.cz" || e.Dials[0].Icon != "https://dial.cz/i.png" || e.Dials[0].Rev != 0 {
 		t.Errorf("export = %+v", e)
 	}
 	if s.tabs["t"].Snapshot == nil {
@@ -63,7 +66,7 @@ func TestImportIntoEmpty(t *testing.T) {
 	ch, cancel := s.Subscribe()
 	defer cancel()
 	rev, n, err := s.Import("dev2", data, false)
-	if err != nil || rev != 1 || n != (Imported{Tabs: 1, Groups: 1, Items: 1, Feeds: 1, Entries: 2, Ignored: 1}) {
+	if err != nil || rev != 1 || n != (Imported{Tabs: 1, Groups: 1, Items: 1, Feeds: 1, Entries: 2, Ignored: 1, Dials: 1}) {
 		t.Fatalf("import = %d %+v %v", rev, n, err)
 	}
 	if got := <-ch; got != 1 {
@@ -82,13 +85,16 @@ func TestImportIntoEmpty(t *testing.T) {
 	if !s.ignoredURL("https://mail.cz/") {
 		t.Error("site not ignored")
 	}
+	if d := s.dials["d"]; d == nil || d.Title != "Dial" || d.Icon != "https://dial.cz/i.png" || d.By != "dev2" || d.Rev != 1 {
+		t.Errorf("dial = %+v", d)
+	}
 	if len(s.WantedSnapshots()) != 1 { // the tab saved offline (the item is in an online-only group)
 		t.Errorf("wanted = %+v", s.WantedSnapshots())
 	}
 
 	// importing again adds nothing: every record is there
 	rev, n, err = s.Import("dev2", data, false)
-	if err != nil || rev != 1 || n != (Imported{Skipped: 7}) {
+	if err != nil || rev != 1 || n != (Imported{Skipped: 8}) {
 		t.Errorf("again = %d %+v %v", rev, n, err)
 	}
 }
@@ -119,11 +125,17 @@ func TestImportMerge(t *testing.T) {
 			{ID: "e4", Feed: "f3", Key: "b", URL: "https://news.cz/b", State: "bogus"},
 		},
 		Ignored: []Ignored{{ID: "ig2", Host: "MAIL.cz"}, {ID: "ig3", Host: "bad host/"}, {ID: "ig4", Host: "Ads.cz"}},
+		Dials: []Dial{
+			{ID: "d", URL: "https://other.cz/"},                // live id: kept
+			{ID: "d-deleted", URL: "https://back.cz/", Pos: 1}, // deleted: comes back
+			{ID: "d2", URL: "https://new.cz/", Icon: "javascript:x"},
+			{ID: "d3", URL: "javascript:alert(1)"},
+		},
 	}
 	s := filled(t)
 	before := s.Rev()
 	rev, n, err := s.Import("dev2", data, false)
-	if err != nil || rev != before+1 || n != (Imported{Tabs: 2, Groups: 2, Items: 3, Feeds: 1, Entries: 1, Ignored: 1, Skipped: 13}) {
+	if err != nil || rev != before+1 || n != (Imported{Tabs: 2, Groups: 2, Items: 3, Feeds: 1, Entries: 1, Ignored: 1, Dials: 2, Skipped: 15}) {
 		t.Fatalf("import = %d %+v %v", rev, n, err)
 	}
 	if s.tabs["t"].URL != "https://a.cz/" || s.tabs["t"].Snapshot == nil || s.tabs["t-closed"].Closed != 0 || s.tabs["t-closed"].URL != "https://again.cz/" {
@@ -144,6 +156,9 @@ func TestImportMerge(t *testing.T) {
 	if s.ignored["ig4"].Host != "ads.cz" {
 		t.Errorf("ignored = %+v", s.ignored["ig4"])
 	}
+	if s.dials["d"].URL != "https://dial.cz/" || s.dials["d-deleted"].Deleted != 0 || s.dials["d-deleted"].Pos != 2 || s.dials["d2"].Icon != "" || s.dials["d2"].Pos != 1 {
+		t.Errorf("dials = %+v %+v %+v", s.dials["d"], s.dials["d-deleted"], s.dials["d2"])
+	}
 }
 
 func TestImportReplace(t *testing.T) {
@@ -155,17 +170,18 @@ func TestImportReplace(t *testing.T) {
 		Op{Op: "item.put", ID: "i-later", Group: ptr("g-later"), URL: ptr("https://later.cz/")},
 		Op{Op: "feed.put", ID: "f-later", URL: ptr("https://later.cz/rss")},
 		Op{Op: "site.ignore", ID: "ig-later", URL: ptr("https://ads.cz/")},
+		Op{Op: "dial.put", ID: "d-later", URL: ptr("https://later.cz/")},
 	)
 	data.Tabs = append(data.Tabs, Tab{ID: "t2", URL: "https://ads.cz/"}) // not ignored any more
 	rev, n, err := s.Import("dev2", data, true)
-	if err != nil || n != (Imported{Tabs: 2, Groups: 1, Items: 1, Feeds: 1, Entries: 0, Ignored: 1, Skipped: 2}) { // the entries are still there
+	if err != nil || n != (Imported{Tabs: 2, Groups: 1, Items: 1, Feeds: 1, Entries: 0, Ignored: 1, Dials: 1, Skipped: 2}) { // the entries are still there
 		t.Fatalf("import = %+v %v", n, err)
 	}
-	if s.tabs["later"].Closed == 0 || s.groups["g-later"].Deleted == 0 || s.items["i-later"].Deleted == 0 || s.feeds["f-later"].Deleted == 0 || s.ignored["ig-later"].Deleted == 0 {
+	if s.tabs["later"].Closed == 0 || s.groups["g-later"].Deleted == 0 || s.items["i-later"].Deleted == 0 || s.feeds["f-later"].Deleted == 0 || s.ignored["ig-later"].Deleted == 0 || s.dials["d-later"].Deleted == 0 {
 		t.Error("the current data must be deleted")
 	}
 	tab := s.tabs["t"]
-	if tab.Closed != 0 || tab.Rev != rev || tab.Snapshot == nil || s.tabs["t2"].Closed != 0 || s.groups["g"].Deleted != 0 || s.items["i"].Deleted != 0 || s.feeds["f"].Deleted != 0 || s.ignored["ig"].Deleted != 0 {
+	if tab.Closed != 0 || tab.Rev != rev || tab.Snapshot == nil || s.tabs["t2"].Closed != 0 || s.groups["g"].Deleted != 0 || s.items["i"].Deleted != 0 || s.feeds["f"].Deleted != 0 || s.ignored["ig"].Deleted != 0 || s.dials["d"].Deleted != 0 {
 		t.Errorf("the imported records must be live: %+v", tab)
 	}
 	if _, err := os.Stat(s.snapshotPath("t")); err != nil {
@@ -188,7 +204,7 @@ func TestImportReplace(t *testing.T) {
 	if _, _, err := s.Import("dev2", Export{}, true); err != nil {
 		t.Fatal(err)
 	}
-	if e := s.Export(); len(e.Tabs)+len(e.Groups)+len(e.Items)+len(e.Feeds)+len(e.Entries)+len(e.Ignored) != 0 {
+	if e := s.Export(); len(e.Tabs)+len(e.Groups)+len(e.Items)+len(e.Feeds)+len(e.Entries)+len(e.Ignored)+len(e.Dials) != 0 {
 		t.Errorf("left = %+v", e)
 	}
 	// nothing to delete, nothing to import: no new revision
