@@ -513,6 +513,20 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   await sw.evaluate((url) => engine.addDial({ url, title: 'From the menu' }), `https://${c}.example/`);
   await expect(page.getByRole('link', { name: 'From the menu' })).toBeVisible();
   await expect.poll(async () => (await live()).map((x) => x.url)).toEqual([`https://${d}.example/`, `https://${c}.example/`]);
+  // without an icon URL, the large icon its page declares (found once, then kept), not the small favicon
+  const big = unique('big');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+  let fetched = 0;
+  await context.route(new RegExp(`^https://${big}\\.example/`), (route) => {
+    if (new URL(route.request().url()).pathname === '/touch.png') return route.fulfill({ contentType: 'image/png', body: png });
+    fetched++;
+    return route.fulfill({ contentType: 'text/html', body: '<html><head><link rel="icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/touch.png"></head></html>' });
+  });
+  await desk.ops({ op: 'dial.put', id: big, url: `https://${big}.example/`, title: `Big ${big}` });
+  await expect(tile(`Big ${big}`).locator('img')).toHaveAttribute('src', `https://${big}.example/touch.png`);
+  await page.reload();
+  await expect(tile(`Big ${big}`).locator('img')).toHaveAttribute('src', `https://${big}.example/touch.png`);
+  expect(fetched).toBe(1);
 });
 
 test('browser restart: the session survives quitting, Open all brings the tabs back without duplicates', async ({ dir }) => {

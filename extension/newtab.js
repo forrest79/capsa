@@ -1,6 +1,7 @@
 // New tab page: the speed dial (synchronized tiles: add, edit, delete, drag to reorder), the tabs not open in this
 // browser per device (a click opens one in this tab), the groups with their pages, a link to the web app.
 
+import { iconCandidates } from './lib/icons.js';
 import { $, h, send } from './lib/page.js';
 import { dialPos, domain, isSyncableUrl } from './shared/model.js';
 
@@ -10,17 +11,45 @@ let dragged = null; // id of the tile being dragged
 const thisTab = chrome.tabs.getCurrent();
 const openGroups = new Set(JSON.parse(localStorage.getItem('openGroups') || '[]'));
 
-// The icon Chrome has for a page (the favicon permission): a default one when the page was never visited.
+// The icon Chrome has for a page (the favicon permission): mostly small; a default one when the page was never visited.
 const chromeFavicon = (url, size) => chrome.runtime.getURL(`/_favicon/?pageUrl=${encodeURIComponent(url)}&size=${size}`);
 
-// An icon from src, else (empty or failing) Chrome's icon of the page.
-function icon(src, url, size) {
-  const fallback = chromeFavicon(url, size);
-  const img = h('img', { src: src || fallback, alt: '', width: size, height: size });
+// An image shown at size px from the first of srcs that loads (empty ones are skipped).
+function icon(srcs, size) {
+  const list = srcs.filter(Boolean);
+  let i = 0;
+  const img = h('img', { src: list[0], alt: '', width: size, height: size });
   img.addEventListener('error', () => {
-    if (img.src !== fallback) img.src = fallback;
+    if (++i < list.length) img.src = list[i];
   });
   return img;
+}
+
+// The large icons of the tiles' pages (iconCandidates), found once and kept for a week: {page url: {at, urls}}.
+const ICONS_KEY = 'dialIcons';
+const ICONS_TTL = 7 * 24 * 3600_000;
+let pageIcons = null; // loaded at the first render
+const looking = new Set();
+
+// Finds the icons of the tiles' pages not known yet (the extension may fetch any page); re-renders when it found some.
+async function findIcons() {
+  const now = Date.now();
+  const missing = data.dials.filter((d) => !d.icon && !looking.has(d.url) && !(pageIcons[d.url]?.at > now - ICONS_TTL));
+  if (!missing.length) return;
+  await Promise.all(missing.map(async ({ url }) => {
+    looking.add(url);
+    try {
+      const res = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(10_000) });
+      pageIcons[url] = { at: now, urls: iconCandidates(res.ok ? await res.text() : '', res.url || url) };
+    } catch {
+      // offline or unreachable: tried again on the next new tab
+    }
+  }));
+  const live = new Set(data.dials.map((d) => d.url)); // forget pages no longer on the speed dial
+  pageIcons = Object.fromEntries(Object.entries(pageIcons).filter(([url]) => live.has(url)));
+  await chrome.storage.local.set({ [ICONS_KEY]: pageIcons });
+  missing.forEach(({ url }) => looking.delete(url));
+  if (!dragged) renderDials();
 }
 
 const plainClick = (e) => e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
@@ -46,9 +75,11 @@ async function render() {
     st.title = data.status?.error || '';
   }
   if (!data.configured) return;
+  if (!pageIcons) pageIcons = (await chrome.storage.local.get(ICONS_KEY))[ICONS_KEY] || {};
   renderDials();
   renderSections();
   renderGroups();
+  findIcons();
 }
 
 // ---- speed dial
@@ -81,7 +112,7 @@ function tile(d) {
     },
   },
   h('a', { href: d.url, title: d.url, draggable: false },
-    h('span', { class: 'tile-icon' }, icon(d.icon, d.url, 64)),
+    h('span', { class: 'tile-icon' }, icon([d.icon, ...(pageIcons[d.url]?.urls || []), chromeFavicon(d.url, 64)], 48)),
     h('span', { class: 'tile-title' }, name)),
   h('button', { class: 'tile-edit', title: 'Edit', 'aria-label': `Edit ${name}`, onclick: () => openDialog(d) }, '✎'));
 }
@@ -147,7 +178,7 @@ $('dial-cancel').addEventListener('click', () => $('dial-dialog').close());
 
 function pageLink(page, onclick) {
   return h('a', { class: 'page', href: page.url, title: page.url, onclick },
-    icon(page.favicon, page.url, 16), h('span', { class: 'name' }, page.title || page.url));
+    icon([page.favicon, chromeFavicon(page.url, 32)], 16), h('span', { class: 'name' }, page.title || page.url));
 }
 
 function renderSections() {
