@@ -2,7 +2,7 @@
 // browser per device (a click opens one in this tab), the groups with their pages, a link to the web app.
 
 import { iconCandidates } from './lib/icons.js';
-import { $, h, send } from './lib/page.js';
+import { $, h, send, svgIcon } from './lib/page.js';
 import { dialPos, domain, isSyncableUrl } from './shared/model.js';
 
 let data = null;
@@ -247,14 +247,14 @@ function renderGroups() {
         localStorage.setItem('openGroups', JSON.stringify([...openGroups]));
       },
     },
-    h('summary', {}, h('span', { class: 'name' }, g.name), h('span', { class: 'muted' }, String(g.items.length)),
+    h('summary', {}, h('span', { class: 'name' }, g.name, h('span', { class: 'muted' }, ` · ${g.items.length}`)),
       g.items.length ? h('button', {
-        class: 'link', title: 'Open all pages in new tabs', 'aria-label': `Open all pages of ${g.name}`,
+        class: 'icon', title: 'Open all pages in new tabs', 'aria-label': `Open all pages of ${g.name}`,
         onclick: (e) => {
           e.preventDefault(); // not a toggle
           send({ type: 'openGroup', id: g.id });
         },
-      }, 'Open all') : null),
+      }, svgIcon('M14 4h6v6M20 4l-9 9', 'M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5')) : null),
     h('ul', {}, g.items.map((it) => h('li', {}, pageLink(it)))));
     return details;
   }) : [h('p', { class: 'muted' }, 'No groups yet.')]));

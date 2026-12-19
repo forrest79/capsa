@@ -456,6 +456,8 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   await expect(page.getByRole('link', { name: 'Capsa' })).toHaveAttribute('href', BASE + '/');
   // other tabs per device (named), the phone's last; groups collapsed until opened, Open all opens their pages
   await expect(page.locator('#sections h3')).toHaveText([`${laptop.info.name} · 1`, 'From phone · 1']);
+  await expect(page.getByRole('button', { name: 'Options' })).toBeVisible();
+  await expect(page.locator('details.group summary .name')).toHaveText(`Group ${g} · 1`);
   await expect(page.getByRole('link', { name: `Item ${it}` })).toBeHidden();
   await page.getByText(`Group ${g}`).click();
   await expect(page.getByRole('link', { name: `Item ${it}` })).toBeVisible();
