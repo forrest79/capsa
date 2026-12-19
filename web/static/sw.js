@@ -23,6 +23,7 @@ const SHELL = [
   '/js/shared/model.js',
   '/js/shared/sync.js',
   '/js/theme.js',
+  '/js/transfer.js',
   '/js/views/group.js',
   '/js/views/feeds.js',
   '/js/views/groups.js',

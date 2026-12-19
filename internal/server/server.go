@@ -33,7 +33,10 @@ const CookieName = "capsa_session"
 // Chrome limits cookie lifetime to 400 days; the cookie is renewed by /api/status.
 const cookieMaxAge = 400 * 24 * 60 * 60
 
-const maxJSONBody = 16 << 20
+const (
+	maxJSONBody   = 16 << 20
+	maxImportBody = 64 << 20 // an export with many favicons (data: URLs)
+)
 
 // Server handles HTTP requests.
 type Server struct {
@@ -70,6 +73,8 @@ func New(st *store.Store, a *auth.Auth, static fs.FS) *Server {
 	s.handle("GET /api/snapshots/{id}", s.snapshot)
 	s.handle("POST /api/feeds/refresh", s.refreshFeeds)
 	s.handle("GET /api/history", s.history)
+	s.handle("GET /api/export", s.export)
+	s.handle("POST /api/import", s.importData)
 	s.handle("GET /api/devices", s.devices)
 	s.handle("DELETE /api/devices/{id}", s.deleteDevice)
 	return s
@@ -310,6 +315,34 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"versions": list, "next": next})
+}
+
+// export downloads all live data as capsa-<date>.json (see store.Export).
+func (s *Server) export(w http.ResponseWriter, r *http.Request) {
+	data := s.store.Export()
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", `attachment; filename="capsa-`+time.UnixMilli(data.Exported).Format("2006-01-02")+`.json"`)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "\t")
+	enc.Encode(data)
+}
+
+// importData adds the records of an export file (the body); ?replace=1 deletes all current data first.
+func (s *Server) importData(w http.ResponseWriter, r *http.Request) {
+	var data store.Export
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxImportBody)).Decode(&data); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	if data.Format != store.ExportFormat || data.Version != store.ExportVersion {
+		writeError(w, http.StatusBadRequest, "not a Capsa export file")
+		return
+	}
+	rev, n, err := s.store.Import(device(r).ID, data, r.URL.Query().Get("replace") == "1")
+	if s.fail(w, err) {
+		return
+	}
+	writeJSON(w, map[string]any{"rev": rev, "imported": n})
 }
 
 func (s *Server) devices(w http.ResponseWriter, r *http.Request) {

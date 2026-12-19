@@ -252,6 +252,52 @@ func TestOpsAndChanges(t *testing.T) {
 	}
 }
 
+func TestExportImport(t *testing.T) {
+	e := setup(t)
+	token := e.login("pwa")
+	e.do("POST", "/api/ops", token, `{"ops":[
+		{"op":"tab.put","id":"a","url":"https://a.cz/"},
+		{"op":"group.put","id":"g","name":"G"},
+		{"op":"item.put","id":"i","group":"g","url":"https://b.cz/"}]}`)
+
+	req, _ := http.NewRequest("GET", e.url+"/api/export", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := e.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !strings.HasPrefix(res.Header.Get("Content-Disposition"), `attachment; filename="capsa-`) || !strings.Contains(string(exported), `"format": "capsa"`) {
+		t.Fatalf("export: %d %v %s", res.StatusCode, res.Header, exported)
+	}
+
+	e.do("POST", "/api/ops", token, `{"ops":[{"op":"tab.put","id":"later","url":"https://later.cz/"}]}`)
+	code, out, body := e.do("POST", "/api/import?replace=1", token, string(exported))
+	if code != 200 || out["rev"] != 3.0 {
+		t.Fatalf("import: %d %s", code, body)
+	}
+	if n := out["imported"].(map[string]any); n["tabs"] != 1.0 || n["groups"] != 1.0 || n["items"] != 1.0 || n["skipped"] != 0.0 {
+		t.Errorf("imported = %v", n)
+	}
+	if tabs := e.store.Export().Tabs; len(tabs) != 1 || tabs[0].ID != "a" {
+		t.Errorf("tabs = %+v", tabs)
+	}
+	// without replace: everything is already there
+	if _, out, _ := e.do("POST", "/api/import", token, string(exported)); out["rev"] != 3.0 || out["imported"].(map[string]any)["skipped"] != 3.0 {
+		t.Errorf("merge = %v", out)
+	}
+
+	for _, bad := range []string{`{`, `{"format":"other","version":1}`, `{"format":"capsa","version":2}`} {
+		if code, _, body := e.do("POST", "/api/import", token, bad); code != 400 {
+			t.Errorf("%s: %d %s", bad, code, body)
+		}
+	}
+	if code, _, _ := e.do("GET", "/api/export", "bogus", ""); code != 401 {
+		t.Errorf("export without auth: %d", code)
+	}
+}
+
 const mhtmlDoc = "Content-Type: multipart/related; boundary=b\r\n\r\n--b\r\nContent-Type: text/html\r\n\r\n<p>Saved <script>x()</script>\r\n--b--\r\n"
 
 func TestSnapshots(t *testing.T) {

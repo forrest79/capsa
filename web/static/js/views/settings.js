@@ -1,8 +1,10 @@
-// Settings: devices (revoke), theme, ignored sites (remove), RSS (the group entries are saved to, OPML import), offline copies and storage on this device, logout.
+// Settings: devices (revoke), theme, ignored sites (remove), RSS (the group entries are saved to, OPML import),
+// data (export and import of everything as JSON), offline copies and storage on this device, logout.
 
 import { confirm, formatSize, h, toast } from '../dom.js';
 import { feeds, groups, ignoredSites, pages, rssGroup, uuid } from '../shared/model.js';
 import { opmlFeeds } from '../opml.js';
+import { countsText, exportCounts, parseExport } from '../transfer.js';
 import { offlineText } from './group.js';
 import { refresh } from './rss.js';
 
@@ -20,6 +22,9 @@ export const settingsView = {
       h('section', { class: 'card' }, h('h3', {}, 'Ignored sites'), this.ignored),
       h('section', { class: 'card' }, h('h3', {}, 'RSS'),
         h('label', { class: 'field' }, 'Save entries to group', this.rssGroup), opmlButton(ctx)),
+      h('section', { class: 'card' }, h('h3', {}, 'Data'),
+        h('p', { class: 'muted' }, 'All tabs, groups with their pages, feeds with their entries and ignored sites as one JSON file. Offline copies are not included: they are made again after an import.'),
+        dataButtons(ctx)),
       h('section', { class: 'card' }, h('h3', {}, 'This device'), this.offline, this.storage,
         h('button', { onclick: async () => { if (await confirm('Log out', 'Log out and remove the data stored on this device?', 'Log out')) ctx.logout(); } }, 'Log out')),
       h('p', { class: 'muted' }, 'Version ', document.querySelector('meta[name="app-version"]')?.content || ''));
@@ -97,6 +102,56 @@ async function importOpml(ctx, file) {
   await ctx.enqueue(...add.map((f) => ({ op: 'feed.put', id: uuid(), url: f.url, name: f.name })));
   toast(add.length === 1 ? '1 feed imported' : `${add.length} feeds imported`);
   if (ctx.sync.online) refresh(ctx, []);
+}
+
+// Export of all data to a JSON file, and import of such a file (optionally replacing all current data).
+function dataButtons(ctx) {
+  const replace = h('input', { type: 'checkbox', name: 'replace' });
+  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Export file',
+    onchange: () => { if (file.files[0]) importData(ctx, file.files[0], replace.checked); file.value = ''; } });
+  return h('div', {},
+    h('div', { class: 'toolbar' },
+      h('button', { onclick: () => exportData(ctx) }, 'Export data'),
+      file, h('button', { onclick: () => file.click() }, 'Import data')),
+    h('label', { class: 'switch' }, replace, 'Delete all current data before importing'));
+}
+
+async function exportData(ctx) {
+  let res;
+  try {
+    res = await ctx.client.request('GET', '/api/export', undefined, { raw: true });
+  } catch (e) {
+    toast(e.status === 0 ? 'Export needs a connection.' : e.message, { kind: 'error' });
+    return;
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'capsa.json';
+  const url = URL.createObjectURL(await res.blob());
+  h('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function importData(ctx, file, replace) {
+  const data = parseExport(await file.text());
+  if (!data) {
+    toast('Not a Capsa export file.', { kind: 'error' });
+    return;
+  }
+  const summary = countsText(exportCounts(data));
+  const ok = replace
+    ? await confirm('Replace all data', `Delete all current tabs, groups, feeds and ignored sites, then import ${summary}? Desktop browsers close their tabs that are not in the file.`, 'Delete and import')
+    : await confirm('Import data', `Import ${summary}? What is already here stays.`, 'Import');
+  if (!ok) return;
+  await ctx.sync.flush(); // pending changes go first, so they do not come after the import
+  let result;
+  try {
+    result = await ctx.client.request('POST', `/api/import${replace ? '?replace=1' : ''}`, data);
+  } catch (e) {
+    toast(e.status === 0 ? 'Import needs a connection.' : e.message, { kind: 'error' });
+    return;
+  }
+  ctx.sync.flush();
+  const n = result.imported;
+  toast(`Imported ${countsText(n)}` + (n.skipped ? ` (${n.skipped} skipped: already here or invalid)` : ''), { ms: 8000 });
 }
 
 // Theme of this device (js/theme.js): System follows the device's light/dark setting.
