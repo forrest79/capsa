@@ -17,6 +17,7 @@ async function render() {
   $('account').textContent = `${config.username} at ${config.server} as “${config.deviceName}”.`;
   const settings = $('settings-form');
   for (const name of ['includePinned', 'lazy', 'captureClosed', 'paused']) settings[name].checked = config[name];
+  settings.dialColumns.value = String(config.dialColumns);
 }
 
 function defaultDeviceName() {
@@ -54,7 +55,8 @@ $('login-form').addEventListener('submit', async (e) => {
 });
 
 $('settings-form').addEventListener('change', async (e) => {
-  await send({ type: 'settings', settings: { [e.target.name]: e.target.checked } });
+  const { name, type, checked, value } = e.target;
+  await send({ type: 'settings', settings: { [name]: type === 'checkbox' ? checked : Number(value) } });
   $('settings-saved').textContent = 'Saved.';
   setTimeout(() => { $('settings-saved').textContent = ''; }, 2000);
 });

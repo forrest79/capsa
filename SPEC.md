@@ -112,6 +112,7 @@ Server URL, username, password and device name (default `Chrome on <OS>`) → lo
 - *Open all tabs not open here unloaded* (default: on; *Open all* discards them right after creation, like Chrome's lazy session restore)
 - *Capture also pages not open here* (default: on; see Snapshots)
 - *Pause sync* (also in the popup)
+- *Speed dial tiles per row on the new tab page* (default: automatic, as many as fit; or 3–12, filling the row; this browser only)
 
 ### What is synced
 

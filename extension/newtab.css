@@ -28,8 +28,8 @@ div.tile { cursor: grab; }
 .tile.drop-before::before { left: calc(-0.5rem - 2px); }
 .tile.drop-after::after { right: calc(-0.5rem - 2px); }
 .tile a, button.tile { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; padding: 0.75rem 0.5rem; color: var(--fg); text-decoration: none; min-width: 0; }
-.tile-icon { width: 48px; height: 48px; display: grid; place-items: center; font-size: 28px; color: var(--muted); }
-.tile-icon img { width: 48px; height: 48px; object-fit: contain; }
+.tile-icon { width: 48px; max-width: 100%; height: 48px; display: grid; place-items: center; font-size: 28px; color: var(--muted); }
+.tile-icon img { width: 48px; max-width: 100%; height: 48px; object-fit: contain; } /* smaller in narrow tiles (many per row) */
 .tile-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 button.tile.add { border-style: dashed; background: none; color: var(--muted); white-space: normal; }
 button.tile.add .tile-title { color: var(--muted); }

@@ -85,6 +85,8 @@ async function render() {
 // ---- speed dial
 
 function renderDials() {
+  // tiles per row (Options), else as many as fit
+  $('dials').style.gridTemplateColumns = data.dialColumns > 0 ? `repeat(${data.dialColumns}, minmax(0, 1fr))` : '';
   $('dials').replaceChildren(...data.dials.map(tile),
     h('button', {
       class: 'tile add', title: 'Add a page to the speed dial', onclick: () => openDialog(null),

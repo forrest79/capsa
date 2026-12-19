@@ -17,6 +17,7 @@ const session = chrome.storage.session; // cleared when the browser (or the exte
 export const DEFAULTS = {
   server: '', token: '', deviceId: '', deviceName: '', username: '',
   includePinned: false, lazy: true, captureClosed: true, paused: false,
+  dialColumns: 0, // speed dial tiles per row on the new tab page; 0 = as many as fit
 };
 
 const MAX_CAPTURE_ATTEMPTS = 3;
@@ -700,7 +701,10 @@ export class Engine {
   // What the new tab page shows: the speed dial, the tabs not open here per device, the groups with their pages.
   async newTab() {
     const view = this.sync?.view();
-    const base = { configured: this.configured(), server: this.config.server, paused: this.config.paused, status: this.sync ? this.sync.status() : null };
+    const base = {
+      configured: this.configured(), server: this.config.server, paused: this.config.paused, status: this.sync ? this.sync.status() : null,
+      dialColumns: this.config.dialColumns,
+    };
     if (!view) return { ...base, dials: [], sections: [], groups: [] };
     const page = ({ id, url, title, favicon }) => ({ id, url, title, favicon });
     const missing = this.missing();

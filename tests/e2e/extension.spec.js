@@ -555,6 +555,20 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   expect(sizes.page).toBeLessThanOrEqual(sizes.window);
   expect(sizes.list).toBeGreaterThan(sizes.box);
   expect(sizes.bottom).toBeLessThanOrEqual(sizes.window);
+
+  // tiles per row from the options (this browser only), applied to an open new tab page at once
+  const columns = () => page.locator('#dials').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+  const automatic = await columns();
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${ext}/options.html`);
+  await expect(options.getByLabel('Speed dial tiles per row')).toHaveValue('0');
+  await options.getByLabel('Speed dial tiles per row').selectOption('3');
+  await expect(options.getByText('Saved.')).toBeVisible();
+  await expect.poll(columns).toBe(3);
+  await options.reload();
+  await expect(options.getByLabel('Speed dial tiles per row')).toHaveValue('3');
+  await options.getByLabel('Speed dial tiles per row').selectOption('0');
+  await expect.poll(columns).toBe(automatic);
 });
 
 test('browser restart: the session survives quitting, Open all brings the tabs back without duplicates', async ({ dir }) => {
