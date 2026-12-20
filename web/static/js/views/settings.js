@@ -1,9 +1,9 @@
-// Settings: devices (revoke), theme, ignored sites (remove), RSS (the group entries are saved to, OPML import),
+// Settings: devices (revoke), theme, ignored sites (remove), RSS (the group entries are saved to, OPML import and export),
 // data (export and import of everything as JSON), offline copies and storage on this device, logout.
 
 import { confirm, formatSize, h, toast } from '../dom.js';
-import { feeds, groups, ignoredSites, pages, rssGroup, uuid } from '../shared/model.js';
-import { opmlFeeds } from '../opml.js';
+import { feedName, feeds, groups, ignoredSites, pages, rssGroup, uuid } from '../shared/model.js';
+import { opmlDocument, opmlFeeds } from '../opml.js';
 import { countsText, exportCounts, parseExport } from '../transfer.js';
 import { offlineText } from './group.js';
 import { refresh } from './rss.js';
@@ -15,13 +15,14 @@ export const settingsView = {
     this.storage = h('p', { class: 'muted' });
     this.ignored = h('div');
     this.rssGroup = h('select', { onchange: () => setRssGroup(ctx, this.rssGroup.value) });
+    this.opmlExport = h('button', { onclick: () => exportOpml(ctx) }, 'Export OPML');
     main.append(
       h('div', { class: 'toolbar' }, h('h2', {}, 'Settings')),
       h('section', { class: 'card' }, h('h3', {}, 'Devices'), this.devices),
       h('section', { class: 'card' }, h('h3', {}, 'Appearance'), themeButtons()),
       h('section', { class: 'card' }, h('h3', {}, 'Ignored sites'), this.ignored),
       h('section', { class: 'card' }, h('h3', {}, 'RSS'),
-        h('label', { class: 'field' }, 'Save entries to group', this.rssGroup), opmlButton(ctx)),
+        h('label', { class: 'field' }, 'Save entries to group', this.rssGroup), opmlButtons(ctx, this.opmlExport)),
       h('section', { class: 'card' }, h('h3', {}, 'Data'),
         h('p', { class: 'muted' }, 'All tabs, groups with their pages, feeds with their entries, ignored sites and the speed dial as one JSON file. Offline copies are not included: they are made again after an import.'),
         dataButtons(ctx)),
@@ -43,6 +44,7 @@ export const settingsView = {
     this.rssGroup.replaceChildren(h('option', { value: '' }, 'Choose when saving'),
       ...groups(ctx.view()).map((g) => h('option', { value: g.id }, g.name)));
     this.rssGroup.value = current?.id || '';
+    this.opmlExport.hidden = !feeds(ctx.view()).length;
     // every page kept offline (in groups that keep them, saved offline on request) is downloaded for reading offline
     this.offline.textContent = offlineText(ctx.offline.status(pages(ctx.view()))) + ' (pages kept offline in groups and tabs saved offline)';
     const pending = ctx.sync.outbox.length;
@@ -84,11 +86,19 @@ function setRssGroup(ctx, id) {
   else if (current) ctx.enqueue({ op: 'group.put', id: current.id, rss: false });
 }
 
-// Imports the feeds of an OPML file from another reader.
-function opmlButton(ctx) {
+// Imports the feeds of an OPML file from another reader; exports all feeds as one (the button is shown only with feeds).
+function opmlButtons(ctx, exportButton) {
   const file = h('input', { type: 'file', accept: '.opml,.xml,text/xml,text/x-opml,application/xml', hidden: true, 'aria-label': 'OPML file',
     onchange: () => { if (file.files[0]) importOpml(ctx, file.files[0]); file.value = ''; } });
-  return h('div', {}, file, h('button', { onclick: () => file.click() }, 'Import OPML'));
+  return h('div', { class: 'toolbar' }, file, h('button', { onclick: () => file.click() }, 'Import OPML'), exportButton);
+}
+
+// Downloads the feeds as an OPML file for another reader.
+function exportOpml(ctx) {
+  const doc = opmlDocument(feeds(ctx.view()).map((f) => ({ url: f.url, name: feedName(f), site: f.site })));
+  const url = URL.createObjectURL(new Blob([doc], { type: 'text/x-opml' }));
+  h('a', { href: url, download: 'capsa-feeds.opml' }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 async function importOpml(ctx, file) {

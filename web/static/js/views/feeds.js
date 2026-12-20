@@ -1,16 +1,14 @@
-// Feeds: list with their state, add, rename, refresh, delete, OPML export (OPML import is in Settings).
+// Feeds: list with their state, add, rename, refresh, delete (OPML import and export are in Settings).
 
 import { choose, confirm, formatDate, h, openDialog, openUrl, prompt, toast } from '../dom.js';
-import { opmlDocument } from '../opml.js';
 import { domain, feedName, feeds, isSyncableUrl, newEntries, uuid } from '../shared/model.js';
 import { refresh } from './rss.js';
 
 export const feedsView = {
   mount(main, ctx) {
     this.list = h('div');
-    this.export = h('button', { onclick: () => exportOpml(ctx) }, 'Export OPML');
     main.append(
-      h('div', { class: 'toolbar' }, h('h2', {}, 'Feeds'), this.export,
+      h('div', { class: 'toolbar' }, h('h2', {}, 'Feeds'),
         h('button', { class: 'primary', onclick: () => addFeed(ctx) }, 'Add feed')),
       this.list);
     this.update(ctx);
@@ -21,7 +19,6 @@ export const feedsView = {
     const list = feeds(state);
     const counts = {};
     for (const e of newEntries(state)) counts[e.feed] = (counts[e.feed] || 0) + 1;
-    this.export.hidden = !list.length;
     this.list.replaceChildren(list.length
       ? h('ul', { class: 'list', 'aria-label': 'Feeds' }, list.map((f) => h('li', { class: 'row', 'data-id': f.id },
         h('a', { class: 'main', href: `#/rss/${f.id}` },
@@ -60,14 +57,6 @@ async function addFeed(ctx) {
   const id = uuid();
   await ctx.enqueue({ op: 'feed.put', id, url, name: result.name });
   if (ctx.sync.online) refresh(ctx, [id]);
-}
-
-// Downloads the feeds as an OPML file for another reader.
-function exportOpml(ctx) {
-  const doc = opmlDocument(feeds(ctx.view()).map((f) => ({ url: f.url, name: feedName(f), site: f.site })));
-  const url = URL.createObjectURL(new Blob([doc], { type: 'text/x-opml' }));
-  h('a', { href: url, download: 'capsa-feeds.opml' }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 async function feedMenu(ctx, f) {

@@ -206,7 +206,7 @@ test('Refresh is enabled once online when the app opens on RSS', async ({ page }
   await expect(main(page).getByRole('button', { name: 'Refresh' })).toBeEnabled();
 });
 
-test('import OPML in Settings, export it in Feeds, rename and delete a feed', async ({ page }) => {
+test('import and export OPML in Settings, rename and delete a feed', async ({ page }) => {
   const a = unique('opa');
   const b = unique('opb');
   const opml = `<?xml version="1.0"?><opml version="2.0"><body><outline text="Folder">` +
@@ -219,12 +219,6 @@ test('import OPML in Settings, export it in Feeds, rename and delete a feed', as
   await page.getByLabel('OPML file').setInputFiles({ name: 'feeds.opml', mimeType: 'text/xml', buffer: Buffer.from(opml) });
   await expect(page.getByText('All feeds of the file are already there.')).toBeVisible();
 
-  await page.goto('/#/feeds');
-  await expect(main(page).getByRole('button', { name: 'Import OPML' })).toHaveCount(0);
-  const list = main(page).getByRole('list', { name: 'Feeds' });
-  await expect(list).toContainText('First & one');
-  await expect(list).toContainText('Second');
-
   const download = page.waitForEvent('download');
   await main(page).getByRole('button', { name: 'Export OPML' }).click();
   const file = await download;
@@ -232,6 +226,12 @@ test('import OPML in Settings, export it in Feeds, rename and delete a feed', as
   const exported = await readFile(await file.path(), 'utf8');
   expect(exported).toContain(`text="First &amp; one" title="First &amp; one" xmlUrl="${web.feed(a, [])}"`);
   expect(exported).toContain(`xmlUrl="${web.feed(b, [])}"`);
+
+  await page.goto('/#/feeds');
+  await expect(main(page).getByRole('button', { name: /OPML/ })).toHaveCount(0);
+  const list = main(page).getByRole('list', { name: 'Feeds' });
+  await expect(list).toContainText('First & one');
+  await expect(list).toContainText('Second');
 
   await page.getByRole('button', { name: 'Actions for Second' }).click();
   await page.getByRole('button', { name: 'Rename' }).click();
