@@ -249,7 +249,7 @@ Three sections, switched in the top bar: **Tabs**, **Bookmarks** (Groups) and **
   "title": "Capsa",
   "listen": "127.0.0.1:8080",
   "dataDir": "/var/lib/capsa",
-  "username": "jakub",
+  "username": "me",
   "passwordHash": "output of: capsa hash-password",
   "maxSnapshotMB": 50,
   "retentionDays": 30,

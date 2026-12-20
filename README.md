@@ -66,7 +66,7 @@ To build for another server, cross-compile, e.g. `GOOS=linux GOARCH=arm64 go bui
    	"title": "Capsa",
    	"listen": "127.0.0.1:8080",
    	"dataDir": "/var/lib/capsa",
-   	"username": "jakub",
+   	"username": "me",
    	"passwordHash": "$2a$10$...",
    	"maxSnapshotMB": 50,
    	"retentionDays": 30,

@@ -43,7 +43,7 @@ func setup(t *testing.T) *env {
 		"css/app.css":          {Data: []byte("body{}")},
 	}
 	e := &env{t: t, store: st}
-	e.srv = New(st, auth.New("jakub", hash), static)
+	e.srv = New(st, auth.New("me", hash), static)
 	e.srv.SecureCookie = false
 	ctx, cancel := context.WithCancel(context.Background())
 	e.srv.Done, e.cancel = ctx, cancel
@@ -77,7 +77,7 @@ func (e *env) do(method, path, token, body string) (int, map[string]any, string)
 
 func (e *env) login(kind string) string {
 	e.t.Helper()
-	code, out, body := e.do("POST", "/api/login", "", `{"username":"jakub","password":"secret","device":{"name":"Dev","kind":"`+kind+`"}}`)
+	code, out, body := e.do("POST", "/api/login", "", `{"username":"me","password":"secret","device":{"name":"Dev","kind":"`+kind+`"}}`)
 	if code != 200 {
 		e.t.Fatalf("login: %d %s", code, body)
 	}
@@ -116,7 +116,7 @@ func TestAuth(t *testing.T) {
 	if code, _, _ := e.do("GET", "/api/state", "bogus", ""); code != 401 {
 		t.Errorf("bad token: %d", code)
 	}
-	if code, _, _ := e.do("POST", "/api/login", "", `{"username":"jakub","password":"x"}`); code != 401 {
+	if code, _, _ := e.do("POST", "/api/login", "", `{"username":"me","password":"x"}`); code != 401 {
 		t.Errorf("bad password: %d", code)
 	}
 	if code, _, _ := e.do("POST", "/api/login", "", `{`); code != 400 {
@@ -180,9 +180,9 @@ func TestAuth(t *testing.T) {
 func TestRateLimit(t *testing.T) {
 	e := setup(t)
 	for range auth.MaxFailures {
-		e.do("POST", "/api/login", "", `{"username":"jakub","password":"x"}`)
+		e.do("POST", "/api/login", "", `{"username":"me","password":"x"}`)
 	}
-	if code, _, _ := e.do("POST", "/api/login", "", `{"username":"jakub","password":"secret"}`); code != 429 {
+	if code, _, _ := e.do("POST", "/api/login", "", `{"username":"me","password":"secret"}`); code != 429 {
 		t.Errorf("rate limited login: %d", code)
 	}
 }
