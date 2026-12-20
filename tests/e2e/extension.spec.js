@@ -434,7 +434,7 @@ test('popup lists groups and saves to a new group', async ({ context, sw }) => {
   await expect(popup.locator('#groups').getByText(name)).toBeVisible();
 });
 
-test('new tab page: the speed dial is synchronized and edited, tabs not open here are opened in it, groups are listed', async ({ context, sw }) => {
+test('new tab page: the speed dial is synchronized and edited, tabs not open here are opened in it or deleted, groups are listed, their pages deleted', async ({ context, sw }) => {
   const desk = await emptySession();
   const ext = await connect(context, sw);
   const laptop = await device(unique('Laptop'));
@@ -463,6 +463,22 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   await expect(page.getByRole('link', { name: `Item ${it}` })).toBeVisible();
   await page.getByRole('button', { name: `Open all pages of Group ${g}` }).click();
   await expect.poll(() => urls(sw)).toContain(`https://${it}.example/`);
+
+  // a tab not open here and a page of a group are deleted one by one (from the server)
+  const [p2, it2] = ['ph2', 'it2'].map(unique);
+  await desk.ops(
+    { op: 'tab.put', id: p2, url: `https://${p2}.example/`, title: `Phone ${p2}`, win: '' },
+    { op: 'item.put', id: it2, group: g, url: `https://${it2}.example/`, title: `Item ${it2}` },
+  );
+  await expect(page.locator('details.group summary .name')).toHaveText(`Group ${g} · 2`);
+  await page.getByRole('button', { name: `Delete Phone ${p2}` }).click();
+  await expect(page.getByRole('link', { name: `Phone ${p2}` })).toBeHidden();
+  await expect.poll(async () => Boolean((await desk.tab(p2)).closed)).toBe(true);
+  await page.getByRole('button', { name: `Delete Item ${it2}` }).click();
+  await expect(page.getByRole('link', { name: `Item ${it2}` })).toBeHidden();
+  await expect(page.locator('details.group summary .name')).toHaveText(`Group ${g} · 1`);
+  await expect.poll(async () => Boolean((await desk.state()).items.find((x) => x.id === it2).deleted)).toBe(true);
+  expect(await urls(sw)).not.toContain(`https://${p2}.example/`);
 
   // a tab not open here opens in this tab, which takes the server tab over
   await page.getByRole('link', { name: `Phone ${p}` }).click();

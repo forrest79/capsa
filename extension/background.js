@@ -74,6 +74,7 @@ async function handle(msg) {
     case 'openGroup': needSync(); return engine.openGroup(msg);
     case 'openMissing': needSync(); return engine.queue(() => engine.openMissing(msg.id));
     case 'deleteTab': needSync(); return engine.queue(() => engine.deleteTab(msg.id));
+    case 'deleteItem': needSync(); return engine.sync.enqueue({ op: 'item.delete', id: msg.id });
     case 'deleteCurrentTab': needSync(); return engine.queue(() => engine.deleteCurrentTab());
     case 'restore': needSync(); return engine.queue(() => engine.restoreTab(msg.id));
     case 'newTab': return engine.newTab();

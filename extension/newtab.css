@@ -51,7 +51,11 @@ body.newtab { height: 100vh; display: flex; flex-direction: column; overflow: hi
 .device h3 { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 0.5rem; background: var(--bg); font-size: 12px; font-weight: 600; color: var(--muted); margin: 0.5rem 0 0; }
 .device h3 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .device:first-child h3 { margin-top: 0; }
-.newtab li { padding: 0; }
+.newtab li { padding: 0; display: flex; align-items: center; gap: 0.25rem; }
+/* the delete button of a tab or an item: shown on hover */
+.newtab li button.delete { width: 24px; height: 24px; opacity: 0; }
+.newtab li:hover button.delete, .newtab li button.delete:focus-visible { opacity: 1; }
+.newtab li button.delete svg { width: 14px; height: 14px; }
 a.page { font-size: 14px; flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.25rem; color: var(--fg); text-decoration: none; border-radius: 4px; }
 a.page:hover { background: var(--bg-hover); }
 a.page img { flex: none; }

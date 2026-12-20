@@ -1,5 +1,5 @@
 // New tab page: the speed dial (synchronized tiles: add, edit, delete, drag to reorder), the tabs not open in this
-// browser per device (a click opens one in this tab), the groups with their pages, a link to the web app.
+// browser per device (a click opens one in this tab), the groups with their pages (both deleted one by one), a link to the web app.
 
 import { iconCandidates } from './lib/icons.js';
 import { $, h, send, svgIcon } from './lib/page.js';
@@ -226,6 +226,15 @@ function pageLink(page, onclick) {
     icon([page.favicon, chromeFavicon(page.url, 32)], 16), h('span', { class: 'name' }, page.title || page.url));
 }
 
+// A row of a list: the page's link and a delete button (shown on hover) sending msg.
+function pageRow(page, onclick, msg, title) {
+  return h('li', {}, pageLink(page, onclick),
+    h('button', {
+      class: 'icon delete', title, 'aria-label': `Delete ${page.title || page.url}`,
+      onclick: () => send(msg).then(render),
+    }, svgIcon('M6 6l12 12M18 6L6 18')));
+}
+
 function renderSections() {
   $('sections').replaceChildren(...(data.sections.length ? data.sections.map((s) => h('div', { class: 'device' },
     h('h3', {}, h('span', { class: 'name' }, s.name, ` · ${s.tabs.length}`),
@@ -233,7 +242,7 @@ function renderSections() {
         class: 'icon', title: 'Open all tabs of this device here', 'aria-label': `Open all tabs of ${s.name}`,
         onclick: () => send({ type: 'openTabs', ids: s.tabs.map((t) => t.id) }),
       }, openAllIcon())),
-    h('ul', {}, s.tabs.map((t) => h('li', {}, pageLink(t, (e) => openHere(e, t)))))))
+    h('ul', {}, s.tabs.map((t) => pageRow(t, (e) => openHere(e, t), { type: 'deleteTab', id: t.id }, 'Remove from the session')))))
     : [h('p', { class: 'muted' }, 'No tabs open elsewhere.')]));
 }
 
@@ -262,7 +271,7 @@ function renderGroups() {
           send({ type: 'openGroup', id: g.id });
         },
       }, openAllIcon()) : null),
-    h('ul', {}, g.items.map((it) => h('li', {}, pageLink(it)))));
+    h('ul', {}, g.items.map((it) => pageRow(it, undefined, { type: 'deleteItem', id: it.id }, 'Delete from the group'))));
     return details;
   }) : [h('p', { class: 'muted' }, 'No groups yet.')]));
 }
