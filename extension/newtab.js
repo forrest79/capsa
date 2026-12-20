@@ -60,12 +60,8 @@ async function render() {
   $('setup').hidden = data.configured;
   $('content').hidden = !data.configured;
   $('app').hidden = !data.server;
-  $('server').hidden = !data.server;
   $('add-dial').hidden = !data.configured;
-  if (data.server) {
-    $('app').href = $('server').href = data.server + '/';
-    $('server').textContent = new URL(data.server).host;
-  }
+  if (data.server) $('app').href = data.server + '/';
 
   const st = $('status');
   if (!data.configured) {
