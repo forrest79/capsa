@@ -455,7 +455,7 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   await expect(page.getByRole('link', { name: `Dial ${d}` })).toHaveAttribute('href', `https://${d}.example/`);
   await expect(page.getByRole('link', { name: 'Capsa' })).toHaveAttribute('href', BASE + '/');
   // other tabs per device (named), the phone's last; groups collapsed until opened, Open all opens their pages
-  await expect(page.locator('#sections h3')).toHaveText([`${laptop.info.name} · 1`, 'From phone · 1']);
+  await expect(page.locator('#sections h3 .name')).toHaveText([`${laptop.info.name} · 1`, 'From phone · 1']);
   await expect(page.getByRole('button', { name: 'Options' })).toBeVisible();
   await expect(page.locator('details.group summary .name')).toHaveText(`Group ${g} · 1`);
   await expect(page.getByRole('link', { name: `Item ${it}` })).toBeHidden();
@@ -470,6 +470,14 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   await expect.poll(async () => (await desk.tab(p)).win).not.toBe('');
   expect(await missing(sw)).toEqual([`https://${lt}.example/`]);
   expect((await desk.state()).tabs.filter((t) => t.url === `https://${p}.example/` && !t.closed)).toHaveLength(1);
+
+  // the icon of a device opens all its tabs here (the laptop's window comes back), without duplicates
+  await page.goto(`chrome-extension://${ext}/newtab.html`);
+  await page.getByRole('button', { name: `Open all tabs of ${laptop.info.name}` }).click();
+  await expect.poll(() => urls(sw)).toContain(`https://${lt}.example/`);
+  await expect.poll(() => missing(sw)).toEqual([]);
+  await expect(page.locator('#sections')).toContainText('No tabs open elsewhere.');
+  expect((await desk.state()).tabs.filter((t) => t.url === `https://${lt}.example/` && !t.closed)).toHaveLength(1);
 
   // adding a tile (+ at the top; the address without https://); an address that is not a web page is refused
   await page.goto(`chrome-extension://${ext}/newtab.html`);
@@ -548,7 +556,7 @@ test('new tab page: the speed dial is synchronized and edited, tabs not open her
   await page.setViewportSize({ width: 1000, height: 500 });
   const many = Array.from({ length: 30 }, (_, i) => unique('many' + i));
   await desk.ops(...many.map((m) => ({ op: 'tab.put', id: m, url: `https://${m}.example/`, title: `Many ${m}`, win: '' })));
-  await expect(page.locator('#sections li')).toHaveCount(31);
+  await expect(page.locator('#sections li')).toHaveCount(30);
   const sizes = await page.evaluate(() => {
     const list = document.getElementById('sections');
     return { page: document.scrollingElement.scrollHeight, window: innerHeight, list: list.scrollHeight, box: list.clientHeight, bottom: list.closest('section').getBoundingClientRect().bottom };

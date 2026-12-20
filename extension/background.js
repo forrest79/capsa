@@ -77,6 +77,7 @@ async function handle(msg) {
     case 'deleteCurrentTab': needSync(); return engine.queue(() => engine.deleteCurrentTab());
     case 'restore': needSync(); return engine.queue(() => engine.restoreTab(msg.id));
     case 'newTab': return engine.newTab();
+    case 'openTabs': needSync(); return engine.queue(() => engine.openMissingTabs(msg.ids));
     case 'openHere': needSync(); return engine.queue(() => engine.openHere(msg.id, msg.tabId));
     case 'dialPut': needSync(); return engine.sync.enqueue({ ...msg.dial, op: 'dial.put', id: msg.dial.id || crypto.randomUUID() });
     case 'dialDelete': needSync(); return engine.sync.enqueue({ op: 'dial.delete', id: msg.id });

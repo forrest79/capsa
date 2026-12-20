@@ -636,6 +636,13 @@ export class Engine {
     await this.openRemote(id ? missing.filter((r) => r.id === id) : missing, { newWindows: !id });
   }
 
+  // Opens the given tabs not open here (a device's, from the new tab page) like Open all: another desktop's windows come back.
+  async openMissingTabs(ids) {
+    if (!this.active()) return;
+    const wanted = new Set(ids);
+    await this.openRemote(this.missing().filter((r) => wanted.has(r.id)), { newWindows: true });
+  }
+
   // Removes a tab from the session (it goes to Recently removed) and closes it in this browser.
   async deleteTab(id, tabId = this.tabIdOf(id)) {
     if (id) await this.sync.enqueue({ op: 'tab.close', id });

@@ -52,6 +52,9 @@ async function findIcons() {
   if (!dragged) renderDials();
 }
 
+// The "open in new tabs" icon of Open all buttons.
+const openAllIcon = () => svgIcon('M14 4h6v6M20 4l-9 9', 'M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5');
+
 const plainClick = (e) => e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
 
 async function render() {
@@ -225,7 +228,11 @@ function pageLink(page, onclick) {
 
 function renderSections() {
   $('sections').replaceChildren(...(data.sections.length ? data.sections.map((s) => h('div', { class: 'device' },
-    h('h3', {}, s.name, h('span', { class: 'muted' }, ` · ${s.tabs.length}`)),
+    h('h3', {}, h('span', { class: 'name' }, s.name, ` · ${s.tabs.length}`),
+      h('button', {
+        class: 'icon', title: 'Open all tabs of this device here', 'aria-label': `Open all tabs of ${s.name}`,
+        onclick: () => send({ type: 'openTabs', ids: s.tabs.map((t) => t.id) }),
+      }, openAllIcon())),
     h('ul', {}, s.tabs.map((t) => h('li', {}, pageLink(t, (e) => openHere(e, t)))))))
     : [h('p', { class: 'muted' }, 'No tabs open elsewhere.')]));
 }
@@ -254,7 +261,7 @@ function renderGroups() {
           e.preventDefault(); // not a toggle
           send({ type: 'openGroup', id: g.id });
         },
-      }, svgIcon('M14 4h6v6M20 4l-9 9', 'M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5')) : null),
+      }, openAllIcon()) : null),
     h('ul', {}, g.items.map((it) => h('li', {}, pageLink(it)))));
     return details;
   }) : [h('p', { class: 'muted' }, 'No groups yet.')]));
